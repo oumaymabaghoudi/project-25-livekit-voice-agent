@@ -1,0 +1,112 @@
+#root {
+  width: 100%;
+}
+
+.dashboard {
+  max-width: 1100px;
+  margin: 50px auto;
+  padding: 24px;
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+}
+
+.eyebrow {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 2px;
+}
+
+h1 {
+  margin-bottom: 8px;
+}
+
+header p {
+  color: #64748b;
+}
+
+button {
+  background: #2563eb;
+  color: white;
+  border: none;
+  padding: 12px 22px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.summary, .reservations {
+  background: #ffffff;
+  padding: 28px;
+  border-radius: 16px;
+  margin-top: 28px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
+}
+
+.summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.summary strong {
+  font-size: 36px;
+  color: #2563eb;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th, td {
+  padding: 15px;
+  text-align: left;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+th {
+  color: #64748b;
+}
+
+@media (max-width: 600px) {
+  header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .reservations {
+    overflow-x: auto;
+  }
+}
+.voice-panel {
+  background: white;
+  padding: 28px;
+  border-radius: 16px;
+  margin-top: 28px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
+}
+
+.voice-panel h2 {
+  margin-top: 0;
+}
+
+.voice-panel p {
+  color: #64748b;
+}
+
+.voice-status {
+  padding: 16px 0;
+}
+
+.voice-status strong {
+  color: #2563eb;
+}
+
+.voice-panel .lk-control-bar {
+  margin-top: 20px;
+}
