@@ -7,7 +7,10 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from booking_store import check_availability, create_reservation
 import aiohttp
-
+import csv
+from pathlib import Path
+from livekit.agents import ConversationItemAddedEvent
+from livekit.agents.llm import ChatMessage
 from dotenv import load_dotenv
 from livekit.agents import (
     Agent,
@@ -199,7 +202,8 @@ async def my_agent(ctx: JobContext):
         # Text-to-speech (TTS) is your agent's voice, turning the LLM's text into speech that the user can hear
         # See all available models as well as voice selections at https://docs.livekit.io/agents/models/tts/
         tts=inference.TTS(
-            model="fishaudio/s2.1-pro", voice="fa4c9eb3dccc4806b382b40d61c6b10a"
+        model="fishaudio/s2.1-pro",
+        voice="fa4c9eb3dccc4806b382b40d61c6b10a",
         ),
         turn_handling=TurnHandlingOptions(
             # The LiveKit turn detector determines when the user is done speaking and the agent should respond.
@@ -216,7 +220,10 @@ async def my_agent(ctx: JobContext):
             # interruption={"mode": "adaptive"},
             # allow the LLM to generate a response while waiting for the end of turn
             # See more at https://docs.livekit.io/agents/build/audio/#preemptive-generation
-            preemptive_generation={"enabled": True},
+            preemptive_generation={
+            "enabled": True,
+            "preemptive_tts": True,
+            },
         ),
         # Expressive mode injects the TTS provider's markup guide into the LLM prompt, so the model
         # emits inline delivery tags (emotion, pacing, non-verbal sounds) that the TTS renders and
@@ -224,6 +231,70 @@ async def my_agent(ctx: JobContext):
         # Audio model above.
         expressive=True,
     )
+
+        # Performance measurement for the voice agent
+    latency_file = Path(__file__).resolve().parent.parent / "latency_metrics.csv"
+    latency_values = []
+
+    def to_ms(seconds):
+        return round(seconds * 1000, 1) if seconds is not None else ""
+
+    @session.on("conversation_item_added")
+    def on_conversation_item_added(ev: ConversationItemAddedEvent):
+        item = ev.item
+
+        if not isinstance(item, ChatMessage):
+            return
+
+        metrics = item.metrics or {}
+
+        if item.role == "user":
+            logger.info(
+                "STT delay: %s ms | End-of-turn delay: %s ms",
+                to_ms(metrics.get("transcription_delay")),
+                to_ms(metrics.get("end_of_turn_delay")),
+            )
+            return
+
+        if item.role != "assistant":
+            return
+
+        e2e = metrics.get("e2e_latency")
+
+        # Ignore greetings without a measurable user turn
+        if e2e is None:
+            return
+
+        e2e_ms = to_ms(e2e)
+        llm_ms = to_ms(metrics.get("llm_node_ttft"))
+        tts_ms = to_ms(metrics.get("tts_node_ttfb"))
+
+        latency_values.append(e2e_ms)
+
+        logger.info(
+            "TURN %s | E2E: %s ms | LLM: %s ms | TTS: %s ms",
+            len(latency_values), e2e_ms, llm_ms, tts_ms
+        )
+
+        with latency_file.open("a", newline="", encoding="utf-8") as file:
+            writer = csv.writer(file)
+
+            if file.tell() == 0:
+                writer.writerow(
+                    ["turn", "e2e_ms", "llm_ttft_ms", "tts_ttfb_ms"]
+                )
+
+            writer.writerow([
+                len(latency_values), e2e_ms, llm_ms, tts_ms
+            ])
+
+        if len(latency_values) == 10:
+            average = sum(latency_values) / 10
+
+            logger.info(
+                "10-TURN TEST COMPLETE | Average E2E latency: %.1f ms",
+                average
+            )
 
     # Start the session, which initializes the voice pipeline and warms up the models
     await session.start(
