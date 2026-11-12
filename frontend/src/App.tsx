@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import '@livekit/components-styles'
 import './App.css'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { ReservationTable } from './components/ReservationTable'
 import { VoicePanel } from './components/VoicePanel'
 import { useReservations } from './hooks/useReservations'
@@ -114,10 +115,16 @@ function App() {
       </section>
 
       <div className="workspace">
-        <VoicePanel
-          onConnectionChange={setVoiceActive}
-          onSessionEnd={() => void refresh()}
-        />
+        <ErrorBoundary
+          title="Voice panel unavailable"
+          description="The dashboard and reservations are still working. Try loading the voice panel again."
+          resetLabel="Retry voice panel"
+        >
+          <VoicePanel
+            onConnectionChange={setVoiceActive}
+            onSessionEnd={() => void refresh()}
+          />
+        </ErrorBoundary>
 
         <aside className="side-column">
           <section className="card tips-card" aria-labelledby="tips-heading">

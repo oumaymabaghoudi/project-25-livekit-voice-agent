@@ -3,6 +3,7 @@ import { LiveKitRoom } from '@livekit/components-react'
 import { createVoiceSession } from '../api'
 import type { VoiceSession } from '../types'
 import { AssistantSession } from './AssistantSession'
+import { ErrorBoundary } from './ErrorBoundary'
 
 type Props = {
   onConnectionChange: (connected: boolean) => void
@@ -105,7 +106,18 @@ export function VoicePanel({ onConnectionChange, onSessionEnd }: Props) {
           }}
           data-lk-theme="default"
         >
-          <AssistantSession />
+          <ErrorBoundary
+            title="Voice session error"
+            description="The call hit an unexpected UI error. You can restart the voice session without losing the dashboard."
+            resetLabel="Restart voice session"
+            onReset={() =>
+              finishSession(
+                'The voice session hit an unexpected error. Please start again.',
+              )
+            }
+          >
+            <AssistantSession />
+          </ErrorBoundary>
         </LiveKitRoom>
       )}
 

@@ -57,7 +57,9 @@ export function AssistantSession() {
   const room = useRoomContext()
   const { state, audioTrack, agent } = useVoiceAssistant()
   const { localParticipant } = useLocalParticipant()
-  const { quality } = useConnectionQualityIndicator()
+  const { quality } = useConnectionQualityIndicator({
+    participant: localParticipant,
+  })
   const transcript = useVisibleTranscript()
   const [deviceError, setDeviceError] = useState('')
 
@@ -74,11 +76,15 @@ export function AssistantSession() {
   }
 
   const hint =
-    state === 'speaking'
-      ? 'You can interrupt the agent at any time.'
-      : state === 'thinking'
-        ? 'The agent is checking the booking system.'
-        : 'Speak naturally. Say “book an appointment” to get started.'
+    state === 'failed' || state === 'disconnected'
+      ? 'The voice connection ended. End the call and start a new session.'
+      : !agent
+        ? 'Waiting for the agent to join the room. Your microphone is ready.'
+        : state === 'speaking'
+          ? 'You can interrupt the agent at any time.'
+          : state === 'thinking'
+            ? 'The agent is checking the booking system.'
+            : 'Speak naturally. Say “book an appointment” to get started.'
 
   async function endCall() {
     await room.disconnect()

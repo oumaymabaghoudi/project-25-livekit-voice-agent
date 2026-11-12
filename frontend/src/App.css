@@ -264,6 +264,29 @@ h1 {
   min-height: 540px;
 }
 
+.voice-fallback {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 540px;
+  justify-content: center;
+}
+
+.voice-fallback h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
+}
+
+.voice-fallback p:not(.eyebrow) {
+  max-width: 52ch;
+  margin: 0;
+  color: var(--muted-strong);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
 .voice-start {
   display: flex;
   flex: 1;
