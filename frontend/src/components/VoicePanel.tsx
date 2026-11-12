@@ -1,0 +1,119 @@
+import { useRef, useState } from 'react'
+import { LiveKitRoom } from '@livekit/components-react'
+import { createVoiceSession } from '../api'
+import type { VoiceSession } from '../types'
+import { AssistantSession } from './AssistantSession'
+
+type Props = {
+  onConnectionChange: (connected: boolean) => void
+  onSessionEnd: () => void
+}
+
+export function VoicePanel({ onConnectionChange, onSessionEnd }: Props) {
+  const [session, setSession] = useState<VoiceSession | null>(null)
+  const [starting, setStarting] = useState(false)
+  const [error, setError] = useState('')
+  const ended = useRef(false)
+
+  async function startSession() {
+    setStarting(true)
+    setError('')
+    ended.current = false
+
+    try {
+      const nextSession = await createVoiceSession()
+      setSession(nextSession)
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to connect to the voice assistant.',
+      )
+    } finally {
+      setStarting(false)
+    }
+  }
+
+  function finishSession(message?: string) {
+    if (ended.current) {
+      return
+    }
+    ended.current = true
+    if (message) {
+      setError(message)
+    }
+    setSession(null)
+    onConnectionChange(false)
+    onSessionEnd()
+  }
+
+  return (
+    <section className="card voice-card" aria-labelledby="voice-heading">
+      <div className="card-heading">
+        <div>
+          <p className="eyebrow">Real-time voice</p>
+          <h2 id="voice-heading">Talk to the reservation agent</h2>
+        </div>
+        <span className="live-badge">
+          <span className="status-dot" aria-hidden="true" />
+          LiveKit
+        </span>
+      </div>
+
+      {!session ? (
+        <div className="voice-start">
+          <div className="voice-orb" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </div>
+          <p>
+            Start a live conversation. The agent can check availability and
+            create a reservation, but only after you confirm the details.
+          </p>
+          <button
+            type="button"
+            className="primary-button"
+            onClick={() => void startSession()}
+            disabled={starting}
+          >
+            {starting ? 'Connecting…' : 'Start voice assistant'}
+          </button>
+          <p className="muted small">
+            Allow microphone access when your browser asks. Headphones reduce
+            echo and make interruptions work better.
+          </p>
+        </div>
+      ) : (
+        <LiveKitRoom
+          token={session.token}
+          serverUrl={session.serverUrl}
+          connect
+          audio
+          video={false}
+          onConnected={() => {
+            ended.current = false
+            onConnectionChange(true)
+          }}
+          onDisconnected={() => finishSession()}
+          onError={(err) => finishSession(err.message)}
+          onMediaDeviceFailure={(_failure, kind) => {
+            const label = kind === 'audioinput' ? 'microphone' : 'device'
+            setError(
+              `Could not access the ${label}. Check browser permissions and try again.`,
+            )
+          }}
+          data-lk-theme="default"
+        >
+          <AssistantSession />
+        </LiveKitRoom>
+      )}
+
+      {error ? (
+        <p className="inline-alert" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </section>
+  )
+}

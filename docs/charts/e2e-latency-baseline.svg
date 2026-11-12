@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 340" role="img">
+<title>End-to-end latency — latency_baseline</title>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="72" y="28" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#0f172a">End-to-end latency — latency_baseline</text>
+<line x1="72" y1="288.0" x2="932" y2="288.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="62" y="292.0" text-anchor="end" font-family="Inter, Arial, sans-serif" font-size="11" fill="#64748b">1255</text>
+<line x1="72" y1="229.0" x2="932" y2="229.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="62" y="233.0" text-anchor="end" font-family="Inter, Arial, sans-serif" font-size="11" fill="#64748b">1887</text>
+<line x1="72" y1="170.0" x2="932" y2="170.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="62" y="174.0" text-anchor="end" font-family="Inter, Arial, sans-serif" font-size="11" fill="#64748b">2519</text>
+<line x1="72" y1="111.0" x2="932" y2="111.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="62" y="115.0" text-anchor="end" font-family="Inter, Arial, sans-serif" font-size="11" fill="#64748b">3151</text>
+<line x1="72" y1="52.0" x2="932" y2="52.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="62" y="56.0" text-anchor="end" font-family="Inter, Arial, sans-serif" font-size="11" fill="#64748b">3783</text>
+<polyline points="72.0,117.8 125.8,263.8 179.5,271.7 233.2,209.1 287.0,68.3 340.8,256.3 394.5,244.6 448.2,254.5 502.0,221.6 555.8,243.7 609.5,125.2 663.2,202.9 717.0,239.8 770.8,234.2 824.5,253.4 878.2,122.5 932.0,269.1" fill="none" stroke="#4f46e5" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="72.0" cy="117.8" r="4" fill="#ffffff" stroke="#4f46e5" stroke-width="2"/>
+<circle cx="125.8" cy="263.8" r="4" fill="#ffffff" stroke="#4f46e5" stroke-width="2"/>
+<circle cx="179.5" cy="271.7" r="4" fill="#ffffff" stroke="#4f46e5" stroke-width="2"/>
+<circle cx="233.2" cy="209.1" r="4" fill="#ffffff" stroke="#4f46e5" stroke-width="2"/>
+<circle cx="287.0" cy="68.3" r="4" fill="#ffffff" stroke="#4f46e5" stroke-width="2"/>
+<circle cx="340.8" cy="256.3" r="4" fill="#ffffff" stroke="#4f46e5" stroke-width="2"/>
+<circle cx="394.5" cy="244.6" r="4" fill="#ffffff" stroke="#4f46e5" stroke-width="2"/>
+<circle cx="448.2" cy="254.5" r="4" fill="#ffffff" stroke="#4f46e5" stroke-width="2"/>
+<circle cx="502.0" cy="221.6" r="4" fill="#ffffff" stroke="#4f46e5" stroke-width="2"/>
+<circle cx="555.8" cy="243.7" r="4" fill="#ffffff" stroke="#4f46e5" stroke-width="2"/>
+<circle cx="609.5" cy="125.2" r="4" fill="#ffffff" stroke="#4f46e5" stroke-width="2"/>
+<circle cx="663.2" cy="202.9" r="4" fill="#ffffff" stroke="#4f46e5" stroke-width="2"/>
+<circle cx="717.0" cy="239.8" r="4" fill="#ffffff" stroke="#4f46e5" stroke-width="2"/>
+<circle cx="770.8" cy="234.2" r="4" fill="#ffffff" stroke="#4f46e5" stroke-width="2"/>
+<circle cx="824.5" cy="253.4" r="4" fill="#ffffff" stroke="#4f46e5" stroke-width="2"/>
+<circle cx="878.2" cy="122.5" r="4" fill="#ffffff" stroke="#4f46e5" stroke-width="2"/>
+<circle cx="932.0" cy="269.1" r="4" fill="#ffffff" stroke="#4f46e5" stroke-width="2"/>
+<text x="72" y="324" font-family="Inter, Arial, sans-serif" font-size="11" fill="#64748b">Turn index</text>
+<text x="18" y="170.0" transform="rotate(-90 18 170.0)" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="11" fill="#64748b">Milliseconds</text>
+</svg>

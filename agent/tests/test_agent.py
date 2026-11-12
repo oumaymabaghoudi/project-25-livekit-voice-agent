@@ -1,50 +1,45 @@
-# Agent behavior is covered by the simulations in scenarios.yaml, which run full
-# conversations against the agent on LiveKit Cloud (see README.md). The eval
-# below is kept as an example of the in-process testing framework
-# (https://docs.livekit.io/agents/start/testing/) for turn-level checks that
-# don't need a live session. Uncomment it and run `uv run pytest` to use it.
-#
-# import textwrap
-#
-# import pytest
-# from livekit.agents import AgentSession, inference, llm
-#
-# from agent import Assistant
-#
-#
-# def _judge_llm() -> llm.LLM:
-#     return inference.LLM(model="openai/gpt-4.1-mini")
-#
-#
-# @pytest.mark.asyncio
-# async def test_offers_assistance() -> None:
-#     """Evaluation of the agent's friendly nature."""
-#     async with (
-#         _judge_llm() as judge_llm,
-#         AgentSession() as session,
-#     ):
-#         await session.start(Assistant())
-#
-#         # Run an agent turn following the user's greeting
-#         result = await session.run(user_input="Hello")
-#
-#         # Evaluate the agent's response for friendliness
-#         await (
-#             result.expect.next_event()
-#             .is_message(role="assistant")
-#             .judge(
-#                 judge_llm,
-#                 intent=textwrap.dedent(
-#                     """\
-#                     Greets the user in a friendly manner.
-#
-#                     Optional context that may or may not be included:
-#                     - Offer of assistance with any request the user may have
-#                     - Other small talk or chit chat is acceptable, so long as it is friendly and not too intrusive
-#                     """
-#                 ),
-#             )
-#         )
-#
-#         # Ensures there are no function calls or other unexpected events
-#         result.expect.no_more_events()
+import json
+
+from config import AgentConfig
+
+
+def test_stable_pipeline_defaults(monkeypatch) -> None:
+    for name in (
+        "LLM_MODEL",
+        "STT_MODEL",
+        "STT_LANGUAGE",
+        "TTS_MODEL",
+        "TTS_VOICE",
+        "PREEMPTIVE_TTS",
+        "AGENT_EXPRESSIVE",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    config = AgentConfig.from_env()
+
+    assert config.llm_model == "google/gemma-4-31b-it"
+    assert config.stt_model == "assemblyai/universal-3-6-pro"
+    assert config.tts_model == "fishaudio/s2.1-pro"
+    assert config.preemptive_generation_enabled is True
+    assert config.preemptive_tts is False
+    assert config.expressive is True
+    assert config.noise_cancellation_model == "QUAIL_VF_S"
+
+
+def test_agent_today_override(monkeypatch) -> None:
+    monkeypatch.setenv("AGENT_TODAY", "2026-11-11")
+
+    assert AgentConfig.from_env().today == "2026-11-11"
+
+
+def test_public_config_does_not_expose_secrets(monkeypatch) -> None:
+    monkeypatch.setenv("LIVEKIT_API_SECRET", "super-secret-livekit")
+    monkeypatch.setenv("N8N_WEBHOOK_SECRET", "super-secret-n8n")
+    monkeypatch.setenv("N8N_WEBHOOK_URL", "https://example.test/webhook")
+
+    config = AgentConfig.from_env()
+    serialized = json.dumps(config.public_dict())
+
+    assert "super-secret-livekit" not in serialized
+    assert "super-secret-n8n" not in serialized
+    assert config.public_dict()["n8n_webhook_configured"] is True

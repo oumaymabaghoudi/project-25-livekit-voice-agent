@@ -1,205 +1,192 @@
-import { useEffect, useState } from 'react'
-import {
-  LiveKitRoom,
-  RoomAudioRenderer,
-  ControlBar,
-  StartAudio,
-  useVoiceAssistant,
-} from '@livekit/components-react'
-
+import { useMemo, useState } from 'react'
 import '@livekit/components-styles'
 import './App.css'
+import { ReservationTable } from './components/ReservationTable'
+import { VoicePanel } from './components/VoicePanel'
+import { useReservations } from './hooks/useReservations'
 
-type Reservation = {
-  id: number
-  name: string
-  date: string
-  time: string
-}
-
-type VoiceSession = {
-  serverUrl: string
-  token: string
-}
-
-function VoiceStatus() {
-  const { state } = useVoiceAssistant()
-
-  return (
-    <div className="voice-status">
-      <p>AI Agent Status: <strong>{state}</strong></p>
-      <p>Speak naturally to book an appointment.</p>
-    </div>
+function todayIso(): string {
+  const parts = new Intl.DateTimeFormat('en', {
+    timeZone: 'Africa/Tunis',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date())
+  const values = Object.fromEntries(
+    parts.map((part) => [part.type, part.value]),
   )
+  return `${values.year}-${values.month}-${values.day}`
 }
 
 function App() {
-  const [reservations, setReservations] = useState<Reservation[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const [voiceActive, setVoiceActive] = useState(false)
+  const { reservations, loading, error, lastUpdated, refresh } =
+    useReservations({ active: voiceActive })
 
-  const [voiceSession, setVoiceSession] = useState<VoiceSession | null>(null)
-  const [connecting, setConnecting] = useState(false)
-  const [voiceError, setVoiceError] = useState('')
+  const stats = useMemo(() => {
+    const today = todayIso()
+    const upcoming = reservations
+      .filter((reservation) => reservation.date >= today)
+      .sort((a, b) =>
+        `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`),
+      )
 
-  async function loadReservations() {
-    setLoading(true)
-    setError('')
-
-    try {
-      const response = await fetch('/api/reservations')
-
-      if (!response.ok) {
-        throw new Error('Backend unavailable')
-      }
-
-      const data: Reservation[] = await response.json()
-      setReservations(data)
-    } catch {
-      setError('Impossible de charger les réservations.')
-    } finally {
-      setLoading(false)
+    return {
+      total: reservations.length,
+      today: reservations.filter((reservation) => reservation.date === today)
+        .length,
+      upcoming: upcoming.length,
+      next: upcoming[0],
     }
-  }
+  }, [reservations])
 
-  useEffect(() => {
-    void loadReservations()
-  }, [])
-
-  async function startVoiceAssistant() {
-    setConnecting(true)
-    setVoiceError('')
-
-    try {
-      const response = await fetch('/api/token', {
-        method: 'POST',
-      })
-
-      if (!response.ok) {
-        throw new Error('Cannot create LiveKit session')
-      }
-
-      const data = await response.json()
-
-      if (!data.server_url || !data.participant_token) {
-        throw new Error('Invalid token response')
-      }
-
-      setVoiceSession({
-        serverUrl: data.server_url,
-        token: data.participant_token,
-      })
-    } catch {
-      setVoiceError('Unable to connect to the voice assistant.')
-    } finally {
-      setConnecting(false)
-    }
-  }
+  const backendState = error ? 'offline' : loading ? 'checking' : 'online'
 
   return (
     <main className="dashboard">
-      <header>
-        <div>
-          <span className="eyebrow">PROJECT 25 · LIVEKIT</span>
-          <h1>Reservation Dashboard</h1>
-          <p>Manage appointments created by your AI voice agent.</p>
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-mark" aria-hidden="true">
+            25
+          </div>
+          <div>
+            <p className="eyebrow">Project 25 · LiveKit Agents</p>
+            <h1>Reservation studio</h1>
+            <p className="subtitle">
+              A voice-first booking dashboard with a real-time AI receptionist.
+            </p>
+          </div>
         </div>
 
-        <button onClick={() => void loadReservations()}>
-          Refresh
-        </button>
+        <div className="topbar-actions">
+          {voiceActive ? (
+            <span className="live-badge">
+              <span className="status-dot" aria-hidden="true" />
+              Session live
+            </span>
+          ) : null}
+          <span className={`backend-status is-${backendState}`}>
+            <span className="status-dot" aria-hidden="true" />
+            {backendState === 'online'
+              ? 'Backend online'
+              : backendState === 'checking'
+                ? 'Checking backend'
+                : 'Backend offline'}
+          </span>
+          <button
+            type="button"
+            className="ghost-button"
+            onClick={() => void refresh()}
+            disabled={loading}
+          >
+            {loading ? 'Refreshing…' : 'Refresh'}
+          </button>
+        </div>
       </header>
 
-      <section className="voice-panel">
-        <h2>AI Voice Assistant</h2>
-
-        {!voiceSession ? (
-          <>
-            <p>Start a real-time conversation with our AI assistant.</p>
-
-            <button
-              disabled={connecting}
-              onClick={() => void startVoiceAssistant()}
-            >
-              {connecting ? 'Connecting...' : 'Start Voice Assistant'}
-            </button>
-          </>
-        ) : (
-          <LiveKitRoom
-            token={voiceSession.token}
-            serverUrl={voiceSession.serverUrl}
-            connect={true}
-            audio={true}
-            video={false}
-            onDisconnected={() => {
-              setVoiceSession(null)
-              void loadReservations()
-            }}
-            onError={(err) => {
-              setVoiceError(err.message)
-              setVoiceSession(null)
-            }}
-            data-lk-theme="default"
-          >
-            <VoiceStatus />
-
-            <RoomAudioRenderer />
-
-            <StartAudio label="Enable audio playback" />
-
-            <ControlBar
-              controls={{
-                microphone: true,
-                camera: false,
-                screenShare: false,
-                chat: false,
-                leave: true,
-              }}
-            />
-          </LiveKitRoom>
-        )}
-
-        {voiceError && <p role="alert">{voiceError}</p>}
+      <section className="stat-grid" aria-label="Reservation summary">
+        <article className="stat-card">
+          <span className="stat-label">Total appointments</span>
+          <strong>{stats.total}</strong>
+          <small>Saved by the agent and the API</small>
+        </article>
+        <article className="stat-card">
+          <span className="stat-label">Upcoming</span>
+          <strong>{stats.upcoming}</strong>
+          <small>Today or later in Africa/Tunis</small>
+        </article>
+        <article className="stat-card">
+          <span className="stat-label">Today</span>
+          <strong>{stats.today}</strong>
+          <small>Appointments scheduled for today</small>
+        </article>
+        <article className="stat-card accent">
+          <span className="stat-label">Next appointment</span>
+          <strong className="stat-next">
+            {stats.next
+              ? `${stats.next.date} · ${stats.next.time}`
+              : 'None scheduled'}
+          </strong>
+          <small>
+            {stats.next ? stats.next.name : 'Book one with the voice agent'}
+          </small>
+        </article>
       </section>
 
-      <section className="summary">
-        <span>Total reservations</span>
-        <strong>{reservations.length}</strong>
-      </section>
+      <div className="workspace">
+        <VoicePanel
+          onConnectionChange={setVoiceActive}
+          onSessionEnd={() => void refresh()}
+        />
 
-      <section className="reservations">
-        <h2>Appointments</h2>
+        <aside className="side-column">
+          <section className="card tips-card" aria-labelledby="tips-heading">
+            <p className="eyebrow">Demo guide</p>
+            <h2 id="tips-heading">Make the demo shine</h2>
+            <ol className="tips-list">
+              <li>
+                <strong>Use headphones.</strong> It prevents echo and makes
+                barge-in reliable.
+              </li>
+              <li>
+                <strong>Speak naturally.</strong> Try: “I’d like to book an
+                appointment for Friday at ten.”
+              </li>
+              <li>
+                <strong>Confirm clearly.</strong> The agent only books after you
+                explicitly say yes.
+              </li>
+              <li>
+                <strong>Interrupt on purpose.</strong> Start speaking while the
+                agent talks to show responsive turn-taking.
+              </li>
+            </ol>
+          </section>
 
-        {loading ? (
-          <p>Loading reservations...</p>
-        ) : error ? (
-          <p role="alert">{error}</p>
-        ) : reservations.length === 0 ? (
-          <p>No reservations yet.</p>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>Customer</th>
-                <th>Date</th>
-                <th>Time</th>
-              </tr>
-            </thead>
+          <section className="card system-card" aria-labelledby="system-heading">
+            <p className="eyebrow">System</p>
+            <h2 id="system-heading">Pipeline status</h2>
+            <dl className="system-list">
+              <div>
+                <dt>Speech to text</dt>
+                <dd>AssemblyAI Universal</dd>
+              </div>
+              <div>
+                <dt>Reasoning</dt>
+                <dd>Gemma via LiveKit inference</dd>
+              </div>
+              <div>
+                <dt>Voice</dt>
+                <dd>Fish Audio S2.1 Pro</dd>
+              </div>
+              <div>
+                <dt>Last sync</dt>
+                <dd>
+                  {lastUpdated
+                    ? lastUpdated.toLocaleTimeString(undefined, {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        second: '2-digit',
+                      })
+                    : 'Not synced yet'}
+                </dd>
+              </div>
+            </dl>
+          </section>
+        </aside>
+      </div>
 
-            <tbody>
-              {reservations.map((reservation) => (
-                <tr key={reservation.id}>
-                  <td>#{reservation.id}</td>
-                  <td>{reservation.name}</td>
-                  <td>{reservation.date}</td>
-                  <td>{reservation.time}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
+      <ReservationTable
+        reservations={reservations}
+        loading={loading}
+        error={error}
+        onRefresh={() => void refresh()}
+      />
+
+      <footer className="footer">
+        <span>Project 25 · LiveKit Agents · FastAPI · SQLite</span>
+        <span>Latency target: under 500 ms per pipeline stage</span>
+      </footer>
     </main>
   )
 }
