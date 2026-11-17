@@ -1,82 +1,200 @@
-# Project 25 — Real-Time Low-Latency Voice & Multimodal Agent Architecture
+# Project 25 - Real-Time Low-Latency Voice Reservation Agent
 
-A real-time appointment reservation assistant built with WebRTC, LiveKit,
-Python, FastAPI, SQLite, React, and n8n.
+A production-style appointment reservation assistant built with LiveKit Agents,
+WebRTC, Python, FastAPI, SQLite, React, and n8n.
 
-The agent holds a natural voice conversation, checks availability through a
-backend API, confirms the details with the caller, and only then creates the
-reservation. When the call ends, it writes a report and sends it to n8n for
-post-call automation.
+The agent holds a voice conversation, checks availability through a FastAPI
+backend, reads the details back, asks for explicit confirmation, and only then
+writes the reservation. When a call ends, the agent builds a call report and
+delivers it to n8n for post-call CRM automation. If n8n is unavailable, the
+agent retries and falls back to the backend CRM endpoint.
 
-## Features
+This README records what was implemented, how to run it, what was actually
+verified, and what is still left.
 
-- Streaming STT, LLM, and TTS over LiveKit.
-- Turn detection and barge-in handling.
-- Noise cancellation with `ai_coustics`.
-- Availability checks and reservation creation through FastAPI.
-- Duplicate-slot protection and input validation.
-- Session-linked reservations and CRM tickets.
-- Per-turn latency CSV and per-session summaries.
-- Post-call delivery to n8n with backend fallback.
-- React dashboard with live transcript, agent state, and reservations.
-- Deterministic simulation scenarios for booking flows.
-- 41 backend and agent tests.
+## 1. Project overview
 
-## Architecture
+The main flow is:
+
+1. The browser joins a LiveKit room and talks to the Python agent.
+2. The agent uses streaming STT, an LLM, and streaming TTS.
+3. Booking tools call the FastAPI backend on `http://127.0.0.1:8001`.
+4. FastAPI validates the request and persists it in SQLite.
+5. At session end, the agent writes a JSON artifact locally.
+6. The agent sends the report to n8n.
+7. n8n authenticates the call and posts a CRM ticket to FastAPI.
+8. If n8n fails, the agent posts directly to FastAPI as a fallback.
+
+The project is intentionally small enough to run locally but structured like a
+real system: separate API, agent, frontend, workflow, tests, and operational
+docs.
+
+## 2. What was completed in this pass
+
+Completed and verified:
+
+- FastAPI is running on port `8001` with the real database at
+  `agent/reservations.sqlite3`.
+- The old temporary validation backend on `8001` was stopped. Port `8000` was
+  not touched.
+- Backend URL is configurable and consistently defaults to `8001`:
+  - agent tools use `BACKEND_URL`;
+  - the Vite proxy uses `VITE_BACKEND_URL` or `BACKEND_URL`;
+  - n8n uses `PROJECT25_BACKEND_URL`;
+  - docs and examples were updated.
+- n8n webhook secret was rotated. No secret is committed to git.
+- n8n workflow uses Header Auth, reads `PROJECT25_BACKEND_URL`, and posts to
+  `/crm/tickets`.
+- A real audio conversation was driven through the full STT-LLM-TTS pipeline
+  with `lk agent debugger start --audio`.
+- The agent checked availability and booked `Test Caller` on `2027-06-15` at
+  `10:00`. The reservation is in the real SQLite database.
+- Post-call delivery was exercised with the real console session report. n8n
+  accepted the report and created exactly one CRM ticket with source
+  `n8n-reservation`.
+- Replaying the same post-call payload did not create a duplicate ticket.
+- Fallback was tested with an unreachable n8n URL: the agent retried three
+  times, then posted to FastAPI `/crm/tickets` and received `201`.
+- Backend tests pass: `41 passed`.
+- Ruff formatting and lint checks pass.
+- Frontend lint passes with zero warnings and zero errors.
+- Frontend production build succeeds.
+- Root README was rewritten with setup, architecture, verification results, and
+  remaining work.
+
+Important limitation: `lk agent debugger` runs the agent in console mode and
+does not emit the LiveKit server's `on_session_end` hook. The post-call handler
+was therefore invoked with the real console session report. A real browser room
+call is still the remaining test for automatic post-call delivery on disconnect.
+
+## 3. Architecture
 
 ```mermaid
 flowchart LR
     Browser[React frontend] <-->|WebRTC audio| LiveKit[LiveKit SFU]
     LiveKit <-->|WebRTC audio| Agent[Python agent]
-    Browser -->|GET /token| API[FastAPI]
-    Agent -->|tools| API
+    Browser -->|GET /token| API[FastAPI :8001]
+    Agent -->|availability and booking tools| API
     API --> DB[(SQLite)]
-    Agent -->|post-call report| N8N[n8n]
-    Agent -.->|fallback| API
+    Agent -->|post-call report| N8N[n8n :5678]
+    N8N -->|Header Auth + CRM ticket| API
+    Agent -.->|fallback if n8n fails| API
 ```
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full component and
-sequence diagrams.
+Key components:
 
-## Repository layout
+- `agent/src/agent.py`: LiveKit agent, tools, voice pipeline, session hooks.
+- `agent/src/api.py`: FastAPI app, token endpoint, reservations, CRM tickets.
+- `agent/src/booking_store.py`: SQLite schema, validation, persistence.
+- `agent/src/backend_client.py`: async HTTP client with retries and fallback.
+- `agent/src/post_call.py`: report building and n8n/backend delivery.
+- `agent/src/latency.py`: per-turn latency recording.
+- `frontend/`: React dashboard and LiveKit room UI.
+- `n8n/workflow.json`: importable post-call workflow.
+- `docs/`: architecture, API, testing, security, latency, and demo docs.
+
+## 4. Repository layout
 
 ```text
-agent/                 Python agent, FastAPI backend, tests, scenarios
-  src/agent.py         LiveKit voice agent entrypoint
-  src/api.py           FastAPI app
-  src/booking_store.py SQLite persistence and validation
-  src/backend_client.py Async HTTP client with retries
-  src/latency.py       Per-turn latency recorder
-  src/post_call.py     Session report and n8n/backend delivery
-  src/simulation.py    Deterministic simulation state
-  tests/               pytest suite
-  scripts/analyze_latency.py
-frontend/              React + Vite dashboard
-n8n/                   Importable workflow and sample payload
-docs/                  Architecture, API, latency, testing, security, demo
+agent/                     Python agent and FastAPI backend
+  src/agent.py             LiveKit voice agent entrypoint
+  src/api.py               FastAPI app
+  src/booking_store.py     SQLite persistence and validation
+  src/backend_client.py    Async HTTP client with retries
+  src/post_call.py         Session report and n8n/backend delivery
+  src/latency.py           Latency recorder
+  src/simulation.py        Deterministic simulation state
+  tests/                   pytest suite
+  scenarios.yaml           Booking simulation scenarios
+  reservations.sqlite3     Local runtime database (not committed)
+frontend/                  React + Vite dashboard
+n8n/                       Workflow, sample payload, setup notes
+docs/                      Architecture, API, testing, security, latency
 ```
 
-## Quick start
+## 5. Prerequisites
 
-### 1. Backend
+- Python `3.10` to `3.14`.
+- `uv` for Python dependency management.
+- Node.js and npm for the frontend.
+- Docker for n8n, or an existing n8n instance.
+- LiveKit Cloud project with a URL, API key, and API secret.
+- LiveKit CLI (`lk`) for debugger and simulations.
+
+Linux/macOS:
+
+```bash
+curl -sSL https://get.livekit.io/cli | bash
+```
+
+Windows:
+
+```powershell
+winget install LiveKit.LiveKitCLI
+```
+
+If the Linux installer cannot use `sudo`, download the release tarball and place
+`lk` in `~/.local/bin`.
+
+## 6. Quick start
+
+### 6.1 Backend on port 8001
 
 ```bash
 cd agent
 uv sync --dev
 cp .env.example .env.local
 # Fill in LIVEKIT_URL, LIVEKIT_API_KEY, and LIVEKIT_API_SECRET.
-uv run uvicorn src.api:app --reload
+uv run uvicorn src.api:app --host 0.0.0.0 --port 8001
 ```
 
-Check it:
+Verify:
 
 ```bash
-curl http://127.0.0.1:8000/health
+curl http://127.0.0.1:8001/health
 ```
 
-### 2. Agent worker
+Expected:
 
-In another terminal:
+```json
+{"status":"ok","database":"ok","timezone":"Africa/Tunis","version":"2.0.0"}
+```
+
+### 6.2 n8n
+
+```bash
+docker run -d --name project25-n8n \
+  --restart unless-stopped \
+  -p 127.0.0.1:5678:5678 \
+  -v project25_n8n_data:/home/node/.n8n \
+  --env-file .env.n8n \
+  -e N8N_BLOCK_ENV_ACCESS_IN_NODE=false \
+  docker.n8n.io/n8nio/n8n
+```
+
+`.env.n8n` must contain:
+
+```bash
+N8N_WEBHOOK_SECRET=replace-with-a-long-random-value
+PROJECT25_BACKEND_URL=http://host.docker.internal:8001
+```
+
+Use the same `N8N_WEBHOOK_SECRET` in `agent/.env.local`.
+
+Import and publish:
+
+```bash
+docker cp n8n/workflow.json project25-n8n:/tmp/workflow.json
+docker exec project25-n8n n8n import:workflow --input=/tmp/workflow.json
+docker exec project25-n8n n8n publish:workflow \
+  --id=9f2c7a41-6b3e-4d8a-9c1f-2e5b7a9d0c4e
+```
+
+Then enable the workflow in the n8n UI. Create a Header Auth credential named
+`Project 25 Webhook Header Auth` with header `x-webhook-secret` and the same
+secret value.
+
+### 6.3 Agent worker
 
 ```bash
 cd agent
@@ -89,7 +207,7 @@ Or use the LiveKit CLI:
 lk agent dev
 ```
 
-### 3. Frontend
+### 6.4 Frontend
 
 ```bash
 cd frontend
@@ -97,45 +215,161 @@ npm install
 npm run dev
 ```
 
-Open `http://127.0.0.1:5173`. The Vite dev server proxies `/api` to
-`http://127.0.0.1:8000`.
+Open `http://127.0.0.1:5173`. The Vite proxy forwards `/api` to
+`http://127.0.0.1:8001` by default.
 
-If `npm` resolves to a Windows install inside WSL and fails on the UNC path, use
-the local binaries directly:
+If `npm` resolves to a Windows install inside WSL and fails on a UNC path, use a
+Linux Node installation or call the local binary directly:
 
 ```bash
 node node_modules/vite/bin/vite.js
 ```
 
-## Configuration
+## 7. Configuration
 
-Copy `agent/.env.example` to `agent/.env.local`. The important variables are:
+Copy `agent/.env.example` to `agent/.env.local`.
 
-| Variable | Purpose |
-| --- | --- |
-| `LIVEKIT_URL` | LiveKit Cloud or self-hosted URL. |
-| `LIVEKIT_API_KEY` | LiveKit API key. |
-| `LIVEKIT_API_SECRET` | LiveKit API secret. |
-| `BACKEND_URL` | FastAPI base URL used by agent tools. |
-| `RESERVATIONS_DB_PATH` | Optional SQLite path. |
-| `N8N_WEBHOOK_URL` | Optional n8n webhook. |
-| `N8N_WEBHOOK_SECRET` | Shared webhook secret. |
-| `ALLOWED_ORIGINS` | Comma-separated CORS origins. |
-| `PREEMPTIVE_TTS` | Keep `false` for stable audio. |
-| `AGENT_CONFIG_LABEL` | Label for latency runs. |
-| `AGENT_TODAY` | Pins the agent date for simulations. |
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `LIVEKIT_URL` | none | LiveKit Cloud or self-hosted URL. |
+| `LIVEKIT_API_KEY` | none | LiveKit API key. |
+| `LIVEKIT_API_SECRET` | none | LiveKit API secret. |
+| `BACKEND_URL` | `http://127.0.0.1:8001` | FastAPI base URL used by agent tools. |
+| `BACKEND_TIMEOUT_SECONDS` | `5` | Tool request timeout. |
+| `RESERVATIONS_DB_PATH` | `agent/reservations.sqlite3` | Optional SQLite override. |
+| `N8N_WEBHOOK_URL` | empty | Optional n8n webhook. |
+| `N8N_WEBHOOK_SECRET` | empty | Shared webhook secret. |
+| `PROJECT25_BACKEND_URL` | `http://host.docker.internal:8001` | Backend URL used inside the n8n container. |
+| `VITE_BACKEND_URL` | `http://127.0.0.1:8001` | Vite proxy target. |
+| `ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | CORS allowlist. |
+| `TOKEN_TTL_SECONDS` | `3600` | LiveKit token lifetime. |
+| `PREEMPTIVE_TTS` | `false` | Keep false for stable audio. |
+| `AGENT_TODAY` | empty | Pins the agent date for simulations. |
 
-Secrets belong only in `.env.local`, which is ignored by git.
+Secrets belong only in `.env.local` or the n8n environment. They are ignored by
+git and must never be committed.
 
-## Testing
+## 8. n8n post-call automation
+
+The workflow is `n8n/workflow.json`.
+
+Flow:
+
+1. `Call completed webhook` receives `POST /webhook/reservation-call`.
+2. Header Auth checks `x-webhook-secret`.
+3. `Validate and normalize` validates the payload and resolves the backend URL.
+4. `Has reservation?` routes to the reservation or follow-up branch.
+5. The matching HTTP Request node posts to `PROJECT25_BACKEND_URL/crm/tickets`.
+6. `Acknowledge webhook` returns a JSON acknowledgement.
+
+The Code node uses:
+
+```js
+const rawBackendUrl =
+  $env.PROJECT25_BACKEND_URL || 'http://host.docker.internal:8001';
+```
+
+Therefore `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` must be set in the n8n container.
+
+## 9. API and data model
+
+Main endpoints:
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/health` | Health and database check. |
+| `GET` | `/` | Service banner. |
+| `POST` | `/token` | Issue a LiveKit room token. |
+| `GET` | `/availability` | Check a date/time slot. |
+| `GET` | `/reservations` | List reservations. |
+| `POST` | `/reservations` | Create a reservation. |
+| `POST` | `/crm/tickets` | Persist a CRM ticket. |
+| `GET` | `/config` | Non-secret public configuration. |
+
+SQLite tables:
+
+- `reservations`: `id`, `customer_name`, `date`, `time`, `session_id`,
+  `created_at`; unique on `(date, time)`.
+- `crm_tickets`: `id`, `idempotency_key` (unique), `session_id`, `event`,
+  `summary`, `payload_json`, `source`, `created_at`.
+
+The unique constraints are the last line of defense against duplicate bookings
+and duplicate CRM tickets.
+
+## 10. Voice conversation flow
+
+The agent is instructed to:
+
+1. Ask for missing information one question at a time.
+2. Check availability before offering a slot.
+3. Restate the name, date, and time.
+4. Ask for explicit confirmation.
+5. Only then call `book_reservation`.
+6. Never claim success unless the tool returns success.
+
+The stable voice pipeline is:
+
+- LLM: `google/gemma-4-31b-it`
+- STT: `assemblyai/universal-3-6-pro`
+- TTS: `fishaudio/s2.1-pro`
+- Noise cancellation: `QUAIL_VF_S`
+- Preemptive TTS: `false`
+
+## 11. Fallback, retries, and idempotency
+
+Post-call delivery is best-effort:
+
+1. Write the call artifact locally first.
+2. POST to n8n with `X-Webhook-Secret` and `X-Idempotency-Key`.
+3. Retry up to three times on connection or HTTP failure.
+4. If n8n still fails, POST to FastAPI `/crm/tickets`.
+5. FastAPI returns `created=false` for an existing idempotency key.
+
+Verified behavior:
+
+- n8n without a secret or with a wrong secret returns `403`.
+- n8n with the correct secret accepts a valid payload and returns `200`.
+- The same post-call payload replayed did not create a second ticket.
+- With n8n unreachable, the agent logged three failed attempts, then fallback
+  returned `201` and created a ticket with source `agent`.
+
+## 12. Latency and performance
+
+The project target is:
+
+```text
+STT + LLM TTFT + TTS TTFB < 500 ms
+```
+
+Recorded baseline from `docs/LATENCY_RESULTS.md`:
+
+| Metric | Mean | Median | P95 |
+| --- | ---: | ---: | ---: |
+| End-to-end | 2072.2 ms | 1771.1 ms | 3608.3 ms |
+| LLM TTFT | 428.0 ms | - | - |
+| TTS TTFB | 509.4 ms | - | - |
+
+The `<500 ms` target is not achieved. The LLM and TTS stages alone already
+exceed it in the recorded data. The repository reports the measured values
+rather than claiming the target was met.
+
+## 13. Testing and verification
 
 Backend and agent:
 
 ```bash
 cd agent
 uv run pytest -q
-uv run ruff format --check src tests scripts
-uv run ruff check src tests scripts
+uv run ruff format --check
+uv run ruff check
+```
+
+Verified result:
+
+```text
+41 passed in 2.39s
+20 files already formatted
+All checks passed!
 ```
 
 Frontend:
@@ -146,64 +380,266 @@ npm run lint
 npm run build
 ```
 
-Simulations:
-
-```bash
-cd agent
-AGENT_TODAY=2026-11-11 lk agent simulate text --scenarios scenarios.yaml
-```
-
-Audio simulations and degraded-audio flags are documented in
-[docs/TESTING.md](docs/TESTING.md).
-
-## Latency
-
-The target is:
+Verified result:
 
 ```text
-TTFT_STT + TTFT_LLM + TTFB_TTS < 500 ms
+Found 0 warnings and 0 errors.
+vite build: success
 ```
 
-The agent writes `agent/latency_turns.csv` and
-`agent/latency_summaries.jsonl`. Analyze the data with:
+The build reports a chunk-size warning for the main JavaScript bundle
+(`833.00 kB`, `231.70 kB` gzip). This is a warning, not a build failure.
+
+Manual voice verification:
 
 ```bash
 cd agent
-python scripts/analyze_latency.py
+lk agent debugger start --audio
+lk agent debugger say "Hi, I would like to book an appointment for June 15, 2027 at 10 AM."
+lk agent debugger say "My name is Test Caller."
+lk agent debugger say "Yes, that is correct. Please book it."
+lk agent debugger stop --chat-history
 ```
 
-This writes [docs/LATENCY_RESULTS.md](docs/LATENCY_RESULTS.md) and SVG charts.
-The committed historical exports predate the current recorder and do not include
-STT or end-of-turn time, so they do not prove the target. See
-[docs/LATENCY.md](docs/LATENCY.md) for the honest interpretation.
+Verified result:
 
-## Documentation
+- `check_slot_availability` returned available.
+- `book_reservation` returned confirmed.
+- SQLite reservation id `6`: `Test Caller`, `2027-06-15`, `10:00`.
 
-- [Architecture](docs/ARCHITECTURE.md)
-- [WebRTC and voice path](docs/WEBRTC.md)
-- [API reference](docs/API.md)
-- [Latency](docs/LATENCY.md)
-- [Latency results](docs/LATENCY_RESULTS.md)
-- [Testing](docs/TESTING.md)
-- [Security](docs/SECURITY.md)
-- [n8n automation](docs/N8N.md)
-- [Presentation outline](docs/PRESENTATION.md)
-- [Demo checklist](docs/DEMO_CHECKLIST.md)
+Post-call verification:
 
-## Known limitations
+- The debugger console session does not fire `on_session_end`.
+- The real console session report was passed to the same
+  `post_call.handle_session_end` handler.
+- n8n returned `200`.
+- One CRM ticket was created with source `n8n-reservation`.
+- A replay returned `200` but did not create a duplicate.
+- The real database now has two tickets total: the historical Nora ticket and
+  the new Test Caller ticket. The new call produced exactly one.
 
-- The demo token endpoint has no user authentication.
-- Rate limits are in memory and reset on restart.
-- The n8n workflow is an importable template with placeholder CRM nodes; it has
-  not been run against a live n8n instance in this repository.
-- Real audio quality, barge-in, and caller-perceived latency require an audio
-  simulation or a real browser call.
-- Historical latency exports are incomplete and are reported as such.
+## 14. Security notes
+
+- `agent/.env.local` and `.env.n8n` must stay out of git.
+- The n8n webhook uses Header Auth with `x-webhook-secret`.
+- FastAPI `/crm/tickets` also requires the shared secret.
+- CORS is restricted by `ALLOWED_ORIGINS`.
+- LiveKit tokens have a configurable TTL.
+- The demo token endpoint does not authenticate end users.
+- Rate limits are in memory and reset when the backend restarts.
+- The n8n webhook secret was rotated during final verification.
+- Do not print secrets in logs, README files, screenshots, or commit messages.
+
+## 15. Troubleshooting
+
+### Port 8000 is already in use
+
+Use `8001` for this project. `8000` may be occupied by another local service.
+
+### n8n webhook returns 404
+
+The workflow is not active or the webhook is not registered yet. Publish the
+workflow, enable it, and wait a few seconds. Verify with:
+
+```bash
+docker exec project25-n8n n8n list:workflow --active=true
+```
+
+### n8n returns 403
+
+The `x-webhook-secret` header does not match the n8n environment. Update the
+Header Auth credential and `N8N_WEBHOOK_SECRET` together.
+
+### n8n cannot reach FastAPI
+
+Inside Docker, use `http://host.docker.internal:8001`, not
+`http://127.0.0.1:8001`. Set `PROJECT25_BACKEND_URL` in the container.
+
+### n8n Code node cannot read `$env`
+
+Set `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` in the n8n container.
+
+### `lk: command not found`
+
+Install the LiveKit CLI or add `~/.local/bin` to `PATH`.
+
+### npm fails on a UNC path inside WSL
+
+Use a Linux Node installation, or run:
+
+```bash
+node node_modules/vite/bin/vite.js
+```
+
+### Post-call did not run after `lk agent debugger stop`
+
+The debugger runs in console mode and does not emit the server's
+`on_session_end` hook. Use a real LiveKit room/browser call to verify automatic
+post-call delivery.
+
+## 16. What is left
+
+Remaining work and known gaps:
+
+- Verify automatic post-call delivery on a real LiveKit room disconnect with a
+  browser or room participant. The handler itself is verified, but the
+  debugger does not trigger it.
+- Test real human audio quality, barge-in, and interruption behavior in a
+  browser with a microphone.
+- Replace the local SQLite CRM ticket store with the real CRM if required.
+- Add end-user authentication to the demo token endpoint.
+- Replace in-memory rate limiting with a shared store for multi-process
+  deployments.
+- Improve latency toward the `<500 ms` target; the current recorded baseline
+  does not meet it.
+- Reduce the frontend bundle size or add code splitting.
+- Add an automated browser E2E test for join, book, disconnect, and post-call.
+- Add production secret management instead of local env files.
+- Re-run the full checks after any further agent or workflow changes.
+
+## 17. FAQ
+
+### 1. What does this project do?
+
+It is a voice appointment reservation agent with a React dashboard, FastAPI
+backend, SQLite persistence, and n8n post-call automation.
+
+### 2. Which voice stack is used?
+
+LiveKit Agents with streaming STT, an LLM, and streaming TTS over WebRTC.
+
+### 3. How is a booking verified?
+
+The agent calls `check_slot_availability`, reads the details back, asks for
+explicit confirmation, then calls `book_reservation`.
+
+### 4. Where is data stored?
+
+In `agent/reservations.sqlite3` by default. Set `RESERVATIONS_DB_PATH` to
+override it.
+
+### 5. How do I start the backend?
+
+Run `uv run uvicorn src.api:app --host 0.0.0.0 --port 8001` from `agent/`.
+
+### 6. Why port 8001?
+
+Port 8000 may already be used by another local service. The project defaults to
+8001 to avoid collisions.
+
+### 7. How do I change the backend URL?
+
+Set `BACKEND_URL` for the agent, `VITE_BACKEND_URL` for the frontend, and
+`PROJECT25_BACKEND_URL` for n8n.
+
+### 8. How does the frontend reach the backend?
+
+It calls relative `/api` routes and the Vite dev server proxies them to
+`VITE_BACKEND_URL` (default `http://127.0.0.1:8001`).
+
+### 9. How does n8n reach the backend?
+
+Through `PROJECT25_BACKEND_URL`, which defaults to
+`http://host.docker.internal:8001` inside Docker.
+
+### 10. How is n8n authenticated?
+
+The webhook and both CRM HTTP nodes use Header Auth with
+`x-webhook-secret`.
+
+### 11. What happens if n8n is down?
+
+The agent retries three times, then posts the report directly to FastAPI
+`/crm/tickets`.
+
+### 12. How many retries are there?
+
+Three attempts with short exponential backoff.
+
+### 13. How are duplicates prevented?
+
+`reservations` has a unique `(date, time)` constraint and `crm_tickets` has a
+unique `idempotency_key`.
+
+### 14. What is the idempotency key?
+
+For post-call reports it is `session_id:job_id` when a job id exists, otherwise
+the session id.
+
+### 15. How do I import the n8n workflow?
+
+Use `n8n import:workflow --input=/tmp/workflow.json` inside the n8n container.
+
+### 16. How do I activate the workflow?
+
+Publish it and enable it in the n8n UI. Verify with
+`n8n list:workflow --active=true`.
+
+### 17. Why does the webhook return 404?
+
+The workflow is inactive or the webhook registration has not propagated yet.
+
+### 18. How do I test the webhook?
+
+POST to `http://127.0.0.1:5678/webhook/reservation-call` with
+`x-webhook-secret` and a valid payload.
+
+### 19. What does the post-call report contain?
+
+Session metadata, transcript, tool calls, reservations, latency, usage, errors,
+and non-secret agent configuration.
+
+### 20. Does the debugger trigger post-call automatically?
+
+No. It runs in console mode and does not emit the server's `on_session_end`
+hook. The handler was verified separately with the real session report.
+
+### 21. How was the real voice conversation tested?
+
+With `lk agent debugger start --audio`, which speaks user turns through LiveKit
+Inference TTS into the agent's full STT-LLM-TTS pipeline.
+
+### 22. Was the booking saved to the real database?
+
+Yes. Reservation id `6` is `Test Caller`, `2027-06-15`, `10:00`.
+
+### 23. Was a CRM ticket created?
+
+Yes. The post-call path created exactly one new ticket with source
+`n8n-reservation`.
+
+### 24. How many CRM tickets are in the database now?
+
+Two: the historical Nora ticket and the new Test Caller ticket.
+
+### 25. How do I run the tests?
+
+Run `uv run pytest -q` from `agent/`.
+
+### 26. How do I lint the frontend?
+
+Run `npm run lint` from `frontend/`.
+
+### 27. Did the frontend build pass?
+
+Yes. `npm run build` succeeded, with a non-fatal chunk-size warning.
+
+### 28. What latency was measured?
+
+Baseline end-to-end mean was `2072.2 ms`, median `1771.1 ms`, P95 `3608.3 ms`.
+
+### 29. Is the `<500 ms` target achieved?
+
+No. The recorded data does not meet the target, and the README does not claim it
+does.
+
+### 30. What is the most important remaining task?
+
+Verify automatic post-call delivery on a real browser or LiveKit room
+disconnect, then re-run the full checks.
 
 ## Team
 
-ISG Tunis — AI Engineering & Software Architecture
+ISG Tunis - AI Engineering & Software Architecture
 
-Academic Year: 2026–2027
-
-Group members: to be added.
+Academic Year: 2026-2027

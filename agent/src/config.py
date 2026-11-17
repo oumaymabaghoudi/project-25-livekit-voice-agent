@@ -112,7 +112,7 @@ class AgentConfig:
                 "LATENCY_SUMMARIES_PATH",
                 PROJECT_ROOT / "latency_summaries.jsonl",
             ),
-            backend_url=os.getenv("BACKEND_URL", "http://127.0.0.1:8000").rstrip("/"),
+            backend_url=os.getenv("BACKEND_URL", "http://127.0.0.1:8001").rstrip("/"),
             backend_timeout_seconds=_env_float("BACKEND_TIMEOUT_SECONDS", 5.0),
             n8n_webhook_url=os.getenv("N8N_WEBHOOK_URL") or None,
             n8n_webhook_secret=os.getenv("N8N_WEBHOOK_SECRET") or None,

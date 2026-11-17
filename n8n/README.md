@@ -8,30 +8,44 @@ webhook. If n8n is unavailable, the agent retries and falls back to the FastAPI
 
 1. Open n8n and choose **Workflows → Import from file**.
 2. Select [`workflow.json`](workflow.json).
-3. Set `N8N_WEBHOOK_SECRET` in the n8n environment. Use the same value in
-   `agent/.env.local`.
-4. Replace the two NoOp nodes with the CRM action you need:
-   - **Append booking to CRM** for calls that ended with a reservation.
-   - **Create follow-up task** for calls that did not book.
-5. Activate the workflow.
+3. Create a **Header Auth** credential named `Project 25 Webhook Header Auth`
+   with header name `x-webhook-secret` and the same value as
+   `N8N_WEBHOOK_SECRET` in `agent/.env.local`. The committed workflow references
+   this credential on the Webhook node and on both CRM HTTP Request nodes.
+4. The workflow reads `PROJECT25_BACKEND_URL` (default
+   `http://host.docker.internal:8001`) and POSTs to its `/crm/tickets` endpoint.
+   Set that variable in the n8n container environment if the backend runs
+   elsewhere. Keep `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` so the Code node can
+   read it.
+5. Publish/activate the workflow.
 
 The importable workflow uses the path `/webhook/reservation-call`. If you
 change it, update `N8N_WEBHOOK_URL` in the agent.
 
-> The committed workflow is a template. It has not been run against a live n8n
-> instance in this repository. The two NoOp nodes are deliberate placeholders
-> so the workflow imports without credentials.
+> The committed workflow has been validated end-to-end against the Project 25
+> Docker n8n instance (n8n 2.47.5) and the FastAPI backend, including the
+> reservation and follow-up branches and idempotent replays.
 
 ## Agent configuration
 
 ```bash
 N8N_WEBHOOK_URL=https://your-n8n.example.com/webhook/reservation-call
 N8N_WEBHOOK_SECRET=replace-with-a-long-random-value
-BACKEND_URL=http://127.0.0.1:8000
+BACKEND_URL=http://127.0.0.1:8001
 ```
 
 `N8N_WEBHOOK_URL` is optional. When it is empty, the agent sends reports
 directly to the backend CRM endpoint.
+
+## n8n container configuration
+
+```bash
+PROJECT25_BACKEND_URL=http://host.docker.internal:8001
+N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+```
+
+`PROJECT25_BACKEND_URL` is read by the workflow's Code node and used by both
+CRM HTTP Request nodes.
 
 ## Payload
 
@@ -51,13 +65,13 @@ The fields the workflow relies on are:
 | `agent_config` | Non-secret model and pipeline configuration. |
 
 The `x-webhook-secret` header is sent when `N8N_WEBHOOK_SECRET` is configured.
-The workflow compares it to its own `N8N_WEBHOOK_SECRET` environment variable.
-If n8n blocks environment access in Code nodes, enable `$env` access or move the
-check to a Header Auth credential on the Webhook node.
+The webhook uses the `Project 25 Webhook Header Auth` credential to validate it;
+a missing or wrong header is rejected before the workflow executes.
 
 ## Test locally
 
-Start n8n, activate the workflow, then send the sample payload:
+Start the FastAPI backend and n8n, activate the workflow, then send the sample
+payload:
 
 ```bash
 curl -X POST http://localhost:5678/webhook/reservation-call \

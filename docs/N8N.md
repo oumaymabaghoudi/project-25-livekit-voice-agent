@@ -16,16 +16,22 @@ LiveKit session ends
 
 ## Files
 
-- `n8n/workflow.json` — importable template.
+- `n8n/workflow.json` — importable workflow.
 - `n8n/sample_payload.json` — representative agent payload.
 - `n8n/README.md` — import, configuration, and test steps.
 
 ## Setup
 
 1. Import `n8n/workflow.json` into n8n.
-2. Set `N8N_WEBHOOK_SECRET` in n8n and in `agent/.env.local`.
-3. Replace the two NoOp nodes with real CRM actions.
-4. Activate the workflow.
+2. Create a Header Auth credential named `Project 25 Webhook Header Auth` with
+   header `x-webhook-secret` and the same value as `N8N_WEBHOOK_SECRET` in
+   `agent/.env.local`. The workflow references it on the Webhook node and both
+   CRM HTTP Request nodes.
+3. Set `PROJECT25_BACKEND_URL` in the n8n container environment (default
+   `http://host.docker.internal:8001`). The CRM nodes POST to its `/crm/tickets`
+   endpoint. Keep `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` so the Code node can read
+   the variable.
+4. Publish/activate the workflow.
 5. Set the agent's `N8N_WEBHOOK_URL` to the production webhook URL.
 
 The workflow path is `reservation-call`. If you change it, update
@@ -52,9 +58,12 @@ curl -X POST http://localhost:5678/webhook/reservation-call \
   --data @n8n/sample_payload.json
 ```
 
-The template has not been executed against a live n8n instance in this
-repository. The NoOp placeholders exist so the workflow imports without
-credentials; replace them before claiming end-to-end automation.
+The workflow has been validated end-to-end against the Project 25 Docker n8n
+instance (n8n 2.47.5) and the FastAPI backend. Both branches were exercised:
+reservation calls route through **Persist reservation CRM ticket**, follow-up
+calls route through **Persist follow-up CRM ticket**, and replayed payloads
+return the existing ticket without creating duplicates. A missing or wrong
+`x-webhook-secret` is rejected before execution.
 
 ## Failure behavior
 

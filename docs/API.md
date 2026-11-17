@@ -1,7 +1,8 @@
 # API reference
 
-Base URL in local development: `http://127.0.0.1:8000`. The frontend calls the
-same routes through `/api` and Vite proxies them.
+Base URL in local development: `http://127.0.0.1:8001`. The frontend calls the
+same routes through `/api` and Vite proxies them. Set `BACKEND_URL` (agent) and
+`VITE_BACKEND_URL` (frontend) when using a different host or port.
 
 Interactive docs are available at `/docs` when the backend is running.
 
@@ -108,7 +109,7 @@ Errors:
 Example:
 
 ```bash
-curl -X POST http://127.0.0.1:8000/reservations \
+curl -X POST http://127.0.0.1:8001/reservations \
   -H "Content-Type: application/json" \
   -d '{"name":"Jordan Reyes","date":"2027-06-15","time":"10:00","session_id":"demo"}'
 ```

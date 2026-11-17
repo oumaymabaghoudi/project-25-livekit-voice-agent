@@ -111,7 +111,7 @@ ticket instead of creating another one.
 
 Three processes are enough for a demo:
 
-1. FastAPI on `127.0.0.1:8000`.
+1. FastAPI on `127.0.0.1:8001`.
 2. Agent worker connected to LiveKit Cloud.
 3. Vite dev server on `127.0.0.1:5173`, proxying `/api` to FastAPI.
 

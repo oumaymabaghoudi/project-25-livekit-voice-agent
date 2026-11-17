@@ -4,10 +4,10 @@
 
 - [ ] `agent/.env.local` has `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and
       `LIVEKIT_API_SECRET`.
-- [ ] FastAPI is running on `127.0.0.1:8000`.
+- [ ] FastAPI is running on `127.0.0.1:8001`.
 - [ ] The agent worker is connected to LiveKit Cloud.
 - [ ] The frontend is running on `127.0.0.1:5173`.
-- [ ] `curl http://127.0.0.1:8000/health` returns `status: ok`.
+- [ ] `curl http://127.0.0.1:8001/health` returns `status: ok`.
 - [ ] The browser has microphone permission.
 - [ ] Headphones are connected.
 - [ ] `PREEMPTIVE_TTS` is `false`.
