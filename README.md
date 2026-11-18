@@ -177,8 +177,10 @@ docker run -d --name project25-n8n \
 
 ```bash
 N8N_WEBHOOK_SECRET=replace-with-a-long-random-value
-PROJECT25_BACKEND_URL=http://host.docker.internal:8001
+PROJECT25_BACKEND_URL=http://172.17.0.1:8001
 ```
+
+On Docker Desktop, `http://host.docker.internal:8001` may be used instead.
 
 Use the same `N8N_WEBHOOK_SECRET` in `agent/.env.local`.
 
@@ -239,7 +241,7 @@ Copy `agent/.env.example` to `agent/.env.local`.
 | `RESERVATIONS_DB_PATH` | `agent/reservations.sqlite3` | Optional SQLite override. |
 | `N8N_WEBHOOK_URL` | empty | Optional n8n webhook. |
 | `N8N_WEBHOOK_SECRET` | empty | Shared webhook secret. |
-| `PROJECT25_BACKEND_URL` | `http://host.docker.internal:8001` | Backend URL used inside the n8n container. |
+| `PROJECT25_BACKEND_URL` | `http://172.17.0.1:8001` | Backend URL used inside the n8n container (workflow fallback). |
 | `VITE_BACKEND_URL` | `http://127.0.0.1:8001` | Vite proxy target. |
 | `ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | CORS allowlist. |
 | `TOKEN_TTL_SECONDS` | `3600` | LiveKit token lifetime. |
@@ -266,7 +268,7 @@ The Code node uses:
 
 ```js
 const rawBackendUrl =
-  $env.PROJECT25_BACKEND_URL || 'http://host.docker.internal:8001';
+  $env.PROJECT25_BACKEND_URL || 'http://172.17.0.1:8001';
 ```
 
 Therefore `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` must be set in the n8n container.
@@ -453,8 +455,9 @@ The `x-webhook-secret` header does not match the n8n environment. Update
 
 ### n8n cannot reach FastAPI
 
-Inside Docker, use `http://host.docker.internal:8001`, not
-`http://127.0.0.1:8001`. Set `PROJECT25_BACKEND_URL` in the container.
+Inside Docker, use the host bridge gateway (for example
+`http://172.17.0.1:8001`, or `http://host.docker.internal:8001` on Docker
+Desktop), not `http://127.0.0.1:8001`. Set `PROJECT25_BACKEND_URL` in the container.
 
 ### n8n Code node cannot read `$env`
 
@@ -540,8 +543,8 @@ It calls relative `/api` routes and the Vite dev server proxies them to
 
 ### 9. How does n8n reach the backend?
 
-Through `PROJECT25_BACKEND_URL`, which defaults to
-`http://host.docker.internal:8001` inside Docker.
+Through `PROJECT25_BACKEND_URL`. The committed workflow falls back to
+`http://172.17.0.1:8001`; set the variable to your Docker host gateway.
 
 ### 10. How is n8n authenticated?
 

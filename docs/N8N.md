@@ -27,8 +27,8 @@ LiveKit session ends
    same value in `agent/.env.local`. The `Secret valid?` node compares the
    incoming `x-webhook-secret` header with `$env.N8N_WEBHOOK_SECRET`; both CRM
    HTTP Request nodes send the same header.
-3. Set `PROJECT25_BACKEND_URL` in the n8n container environment (default
-   `http://host.docker.internal:8001`). The CRM nodes POST to its `/crm/tickets`
+3. Set `PROJECT25_BACKEND_URL` in the n8n container environment (the
+   workflow falls back to `http://172.17.0.1:8001`). The CRM nodes POST to its `/crm/tickets`
    endpoint. Keep `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` so the workflow can read
    both environment variables.
 4. Publish/activate the workflow.
