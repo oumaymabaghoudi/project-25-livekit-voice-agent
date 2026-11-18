@@ -7,7 +7,7 @@
         "httpMethod": "POST",
         "path": "reservation-call",
         "responseMode": "responseNode",
-        "authentication": "headerAuth",
+        "authentication": "none",
         "options": {}
       },
       "id": "b1f4b6d2-7a4f-4f0a-9f8e-1a2b3c4d5e6f",
@@ -15,20 +15,14 @@
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
       "position": [
-        -520,
+        -760,
         0
       ],
-      "webhookId": "c9d8e7f6-a5b4-4c3d-8e2f-1a0b9c8d7e6f",
-      "credentials": {
-        "httpHeaderAuth": {
-          "id": "e6f7a8b9-c0d1-4e2f-9a3b-4c5d6e7f8091",
-          "name": "Project 25 Webhook Header Auth"
-        }
-      }
+      "webhookId": "c9d8e7f6-a5b4-4c3d-8e2f-1a0b9c8d7e6f"
     },
     {
       "parameters": {
-        "jsCode": "const payload = $json.body ?? $json;\n\nif (!payload.idempotency_key || !payload.session_id) {\n  throw new Error('Missing idempotency_key or session_id');\n}\n\nconst reservations = Array.isArray(payload.reservations) ? payload.reservations : [];\nconst rawBackendUrl = $env.PROJECT25_BACKEND_URL || 'http://host.docker.internal:8001';\nconst backendUrl = rawBackendUrl.endsWith('/') ? rawBackendUrl.slice(0, -1) : rawBackendUrl;\nreturn [{\n  json: {\n    ...payload,\n    backend_url: backendUrl,\n    event: payload.event ?? 'call.completed',\n    summary: payload.summary ?? 'Call completed.',\n    has_reservation: reservations.length > 0,\n    reservations,\n    transcript: payload.transcript ?? [],\n    latency: payload.latency ?? null,\n    received_at: new Date().toISOString()\n  }\n}];"
+        "jsCode": "const payload = $json.body ?? $json;\n\nif (!payload.idempotency_key || !payload.session_id) {\n  throw new Error('Missing idempotency_key or session_id');\n}\n\nconst reservations = Array.isArray(payload.reservations) ? payload.reservations : [];\n// n8n runs in Docker: reach the FastAPI backend on the host machine.\nconst rawBackendUrl = $env.PROJECT25_BACKEND_URL || 'http://172.17.0.1:8001';\nconst backendUrl = rawBackendUrl.endsWith('/') ? rawBackendUrl.slice(0, -1) : rawBackendUrl;\nreturn [{\n  json: {\n    ...payload,\n    backend_url: backendUrl,\n    event: payload.event ?? 'call.completed',\n    summary: payload.summary ?? 'Call completed.',\n    has_reservation: reservations.length > 0,\n    reservations,\n    transcript: payload.transcript ?? [],\n    latency: payload.latency ?? null,\n    received_at: new Date().toISOString()\n  }\n}];"
       },
       "id": "d2e5f8a1-3b6c-4d7e-9f0a-2b3c4d5e6f70",
       "name": "Validate and normalize",
@@ -77,13 +71,21 @@
       "parameters": {
         "method": "POST",
         "url": "={{ $json.backend_url + '/crm/tickets' }}",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
+        "authentication": "none",
         "sendBody": true,
         "contentType": "json",
         "specifyBody": "json",
         "jsonBody": "={{ { idempotency_key: $json.idempotency_key, session_id: $json.session_id, event: $json.event, summary: $json.summary, payload: $json, source: 'n8n-reservation' } }}",
-        "options": {}
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-webhook-secret",
+              "value": "={{ $env.N8N_WEBHOOK_SECRET }}"
+            }
+          ]
+        }
       },
       "id": "f4a7b0c3-5d8e-4f9a-8b2c-4d5e6f708192",
       "name": "Persist reservation CRM ticket",
@@ -92,25 +94,27 @@
       "position": [
         280,
         -120
-      ],
-      "credentials": {
-        "httpHeaderAuth": {
-          "id": "e6f7a8b9-c0d1-4e2f-9a3b-4c5d6e7f8091",
-          "name": "Project 25 Webhook Header Auth"
-        }
-      }
+      ]
     },
     {
       "parameters": {
         "method": "POST",
         "url": "={{ $json.backend_url + '/crm/tickets' }}",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
+        "authentication": "none",
         "sendBody": true,
         "contentType": "json",
         "specifyBody": "json",
         "jsonBody": "={{ { idempotency_key: $json.idempotency_key, session_id: $json.session_id, event: $json.event, summary: $json.summary, payload: $json, source: 'n8n-follow-up' } }}",
-        "options": {}
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-webhook-secret",
+              "value": "={{ $env.N8N_WEBHOOK_SECRET }}"
+            }
+          ]
+        }
       },
       "id": "a5b8c1d4-6e9f-4a0b-9c3d-5e6f708192a3",
       "name": "Persist follow-up CRM ticket",
@@ -119,13 +123,7 @@
       "position": [
         280,
         120
-      ],
-      "credentials": {
-        "httpHeaderAuth": {
-          "id": "e6f7a8b9-c0d1-4e2f-9a3b-4c5d6e7f8091",
-          "name": "Project 25 Webhook Header Auth"
-        }
-      }
+      ]
     },
     {
       "parameters": {
@@ -144,7 +142,7 @@
     },
     {
       "parameters": {
-        "content": "## Project 25 post-call automation\n\n1. The webhook uses Header Auth credential `Project 25 Webhook Header Auth` with header `x-webhook-secret`.\n2. CRM nodes POST to FastAPI `/crm/tickets` using `PROJECT25_BACKEND_URL` (default `http://host.docker.internal:8001`). Set it in the n8n container environment if the backend runs elsewhere.\n3. Keep the webhook path `reservation-call` or update `N8N_WEBHOOK_URL` in the agent.\n4. Keep `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` so the Code node can read `PROJECT25_BACKEND_URL`.\n5. Activate the workflow and test with `n8n/sample_payload.json`.\n\nThe agent retries failed webhook calls and falls back to the FastAPI `/crm/tickets` endpoint.",
+        "content": "## Project 25 post-call automation\n\n1. The webhook checks the `x-webhook-secret` header in the **Secret valid?** node. Wrong secret = HTTP 403.\n2. CRM nodes send the same secret to FastAPI `/crm/tickets` as a header. Backend URL: **Validate and normalize** node (`http://172.17.0.1:8001`, the Docker bridge gateway, n8n in Docker).\n3. Set `N8N_WEBHOOK_SECRET` in the n8n container environment and the same value in `agent/.env.local`.\n4. Start FastAPI with `--host 0.0.0.0`.\n5. Activate the workflow and test with `n8n/sample_payload.json`.",
         "height": 300,
         "width": 420,
         "color": 4
@@ -157,6 +155,56 @@
         -520,
         -360
       ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a9e5d367-dfff-4658-8b8d-499a54f64939",
+              "leftValue": "={{ $json.headers['x-webhook-secret'] }}",
+              "rightValue": "={{ $env.N8N_WEBHOOK_SECRET }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3eae78bd-26e1-4e96-a9f0-5efd7ebe7034",
+      "name": "Secret valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -520,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: false, error: \"invalid webhook secret\" } }}",
+        "options": {
+          "responseCode": 403
+        }
+      },
+      "id": "d158e82a-b3d8-4188-932c-a88981c43b9d",
+      "name": "Reject invalid secret",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        -280,
+        220
+      ]
     }
   ],
   "connections": {
@@ -164,7 +212,7 @@
       "main": [
         [
           {
-            "node": "Validate and normalize",
+            "node": "Secret valid?",
             "type": "main",
             "index": 0
           }
@@ -216,6 +264,24 @@
         [
           {
             "node": "Acknowledge webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Secret valid?": {
+      "main": [
+        [
+          {
+            "node": "Validate and normalize",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject invalid secret",
             "type": "main",
             "index": 0
           }

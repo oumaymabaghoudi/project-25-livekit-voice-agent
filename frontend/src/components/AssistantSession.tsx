@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   BarVisualizer,
   RoomAudioRenderer,
@@ -11,9 +11,12 @@ import {
   useTranscriptions,
   useVoiceAssistant,
 } from '@livekit/components-react'
-import type { TextStreamData } from '@livekit/components-react'
-import { Track } from 'livekit-client'
-import { TranscriptPanel } from './TranscriptPanel'
+import { RoomEvent, Track } from 'livekit-client'
+import type { Participant, TranscriptionSegment } from 'livekit-client'
+import {
+  TranscriptPanel,
+  type TranscriptEntry,
+} from './TranscriptPanel'
 
 const STATUS_LABELS: Record<string, { label: string; tone: string }> = {
   connecting: { label: 'Connecting', tone: 'pending' },
@@ -27,30 +30,139 @@ const STATUS_LABELS: Record<string, { label: string; tone: string }> = {
   disconnected: { label: 'Disconnected', tone: 'error' },
 }
 
-function useVisibleTranscript(): TextStreamData[] {
-  const transcriptions = useTranscriptions()
+function useVisibleTranscript(): TranscriptEntry[] {
+  const room = useRoomContext()
+  const streamTranscriptions = useTranscriptions()
+  const [legacyTranscriptions, setLegacyTranscriptions] = useState<
+    Map<string, TranscriptEntry>
+  >(() => new Map())
+
+  useEffect(() => {
+    function handleTranscription(
+      segments: TranscriptionSegment[],
+      participant?: Participant,
+    ) {
+      if (!participant) {
+        return
+      }
+
+      setLegacyTranscriptions((current) => {
+        const next = new Map(current)
+        for (const segment of segments) {
+          const id = `${participant.identity}:${segment.id}`
+          next.set(id, {
+            id,
+            identity: participant.identity,
+            text: segment.text,
+            timestamp: segment.firstReceivedTime,
+            final: segment.final,
+          })
+        }
+        return next
+      })
+    }
+
+    room.on(RoomEvent.TranscriptionReceived, handleTranscription)
+    return () => {
+      room.off(RoomEvent.TranscriptionReceived, handleTranscription)
+    }
+  }, [room])
 
   return useMemo(() => {
-    const hasFinalFlag = transcriptions.some(
-      (item) =>
-        item.streamInfo.attributes?.['lk.transcription_final'] !== undefined,
-    )
-    const selected = hasFinalFlag
-      ? transcriptions.filter(
-          (item) =>
-            item.streamInfo.attributes?.['lk.transcription_final'] === 'true',
-        )
-      : transcriptions
+    const streamEntries: TranscriptEntry[] = streamTranscriptions.map((item) => {
+      const identity = item.participantInfo.identity
+      const segmentId = item.streamInfo.attributes?.['lk.segment_id']
 
-    const unique = new Map<string, TextStreamData>()
+      return {
+        id: segmentId ? `${identity}:${segmentId}` : item.streamInfo.id,
+        identity,
+        text: item.text,
+        timestamp: item.streamInfo.timestamp,
+        final:
+          item.streamInfo.attributes?.['lk.transcription_final'] === undefined
+            ? undefined
+            : item.streamInfo.attributes['lk.transcription_final'] === 'true',
+      }
+    })
+    const streamIdentities = new Set(streamEntries.map((item) => item.identity))
+    const entries = [
+      ...streamEntries,
+      ...[...legacyTranscriptions.values()].filter(
+        (item) => !streamIdentities.has(item.identity),
+      ),
+    ]
+    const hasFinalFlag = entries.some((item) => item.final !== undefined)
+    const selected = hasFinalFlag
+      ? entries.filter((item) => item.final === true)
+      : entries
+    const unique = new Map<string, TranscriptEntry>()
+
     for (const item of selected) {
-      unique.set(item.streamInfo.id, item)
+      unique.set(item.id, item)
     }
 
     return [...unique.values()]
-      .sort((a, b) => a.streamInfo.timestamp - b.streamInfo.timestamp)
+      .sort((a, b) => a.timestamp - b.timestamp)
       .slice(-12)
-  }, [transcriptions])
+  }, [legacyTranscriptions, streamTranscriptions])
+}
+
+function formatDuration(totalSeconds: number): string {
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+}
+
+function MicIcon({ off = false }: { off?: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5 11a7 7 0 0 0 14 0" />
+      <path d="M12 18v3" />
+      {off ? <path d="M4 4l16 16" /> : null}
+    </svg>
+  )
+}
+
+function TranscriptIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 6h16M4 12h10M4 18h7" />
+      <path d="M17 15l3 3-3 3" />
+    </svg>
+  )
+}
+
+function PhoneIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M2.25 6.75c0 8.28 6.72 15 15 15h2.25a2.25 2.25 0 0 0 2.25-2.25v-1.37c0-.52-.35-.97-.85-1.09l-4.42-1.11c-.44-.11-.9.06-1.18.42l-.97 1.29c-.28.38-.77.54-1.21.38a12.04 12.04 0 0 1-7.14-7.14c-.16-.44 0-.93.38-1.21l1.29-.97c.36-.28.53-.74.42-1.18L6.96 3.1a1.13 1.13 0 0 0-1.09-.85H4.5A2.25 2.25 0 0 0 2.25 4.5v2.25Z" />
+    </svg>
+  )
 }
 
 export function AssistantSession() {
@@ -62,6 +174,8 @@ export function AssistantSession() {
   })
   const transcript = useVisibleTranscript()
   const [deviceError, setDeviceError] = useState('')
+  const [elapsed, setElapsed] = useState(0)
+  const [showTranscript, setShowTranscript] = useState(false)
 
   const mic = useTrackToggle({
     source: Track.Source.Microphone,
@@ -70,10 +184,22 @@ export function AssistantSession() {
   const { devices, activeDeviceId, setActiveMediaDevice } =
     useMediaDeviceSelect({ kind: 'audioinput' })
 
+  useEffect(() => {
+    const startedAt = Date.now()
+    const interval = window.setInterval(() => {
+      setElapsed(Math.floor((Date.now() - startedAt) / 1000))
+    }, 1000)
+
+    return () => window.clearInterval(interval)
+  }, [])
+
   const status = STATUS_LABELS[state] ?? {
     label: state,
     tone: 'neutral',
   }
+  const latest = transcript[transcript.length - 1]
+  const latestSpeaker =
+    latest?.identity === localParticipant.identity ? 'You' : 'Agent'
 
   const hint =
     state === 'failed' || state === 'disconnected'
@@ -91,37 +217,49 @@ export function AssistantSession() {
   }
 
   return (
-    <div className="assistant-session">
-      <div className="assistant-stage">
-        <div className={`status-pill tone-${status.tone}`} role="status">
-          <span className="status-dot" aria-hidden="true" />
-          {status.label}
-        </div>
-
-        <BarVisualizer
-          state={state}
-          barCount={7}
-          trackRef={audioTrack}
-          className="visualizer"
-        />
-
-        <p className="assistant-hint">{hint}</p>
+    <div className="call-console">
+      <div className="call-topbar">
+        <span className="call-live">
+          <span className="call-live-dot" />
+          Live
+        </span>
+        <span className="call-timer">{formatDuration(elapsed)}</span>
+        <span className={`call-network net-${quality}`}>
+          Network {quality}
+        </span>
       </div>
 
-      <div className="assistant-controls">
+      <div className="call-stage">
+        <div
+          className={`call-status call-tone-${status.tone}`}
+          role="status"
+          aria-live="polite"
+        >
+          {status.label}
+        </div>
+        <BarVisualizer
+          state={state}
+          barCount={9}
+          trackRef={audioTrack}
+          className="call-visualizer"
+        />
+        <p className="call-hint">{hint}</p>
+      </div>
+
+      <div className="call-controls">
         <button
           {...mic.buttonProps}
           type="button"
-          className={`control-button ${mic.enabled ? 'is-on' : 'is-off'}`}
+          className={`call-button ${mic.enabled ? '' : 'is-off'}`}
           disabled={mic.pending}
           aria-label={mic.enabled ? 'Mute microphone' : 'Unmute microphone'}
         >
-          <span className={`mic-icon ${mic.enabled ? 'on' : 'off'}`} />
+          <MicIcon off={!mic.enabled} />
           {mic.enabled ? 'Mute' : 'Unmute'}
         </button>
 
-        <label className="device-picker">
-          <span>Microphone</span>
+        <label className="call-device">
+          <span>Mic</span>
           <select
             value={activeDeviceId}
             onChange={(event) => {
@@ -132,7 +270,7 @@ export function AssistantSession() {
             disabled={devices.length === 0}
           >
             {devices.length === 0 ? (
-              <option value="">No microphone found</option>
+              <option value="">No microphone</option>
             ) : (
               devices.map((device, index) => (
                 <option key={device.deviceId} value={device.deviceId}>
@@ -143,16 +281,26 @@ export function AssistantSession() {
           </select>
         </label>
 
-        <span className={`quality quality-${quality}`}>
-          Network: {quality}
-        </span>
+        <button
+          type="button"
+          className="call-button"
+          onClick={() => setShowTranscript((visible) => !visible)}
+          aria-expanded={showTranscript}
+        >
+          <TranscriptIcon />
+          {showTranscript ? 'Hide' : 'Transcript'}
+          {!showTranscript && transcript.length > 0 ? (
+            <span className="call-count">{transcript.length}</span>
+          ) : null}
+        </button>
 
         <button
           type="button"
-          className="control-button danger"
+          className="call-button danger"
           onClick={() => void endCall()}
         >
-          End call
+          <PhoneIcon />
+          End
         </button>
       </div>
 
@@ -162,17 +310,25 @@ export function AssistantSession() {
         </p>
       ) : null}
 
-      <TranscriptPanel
-        items={transcript}
-        localIdentity={localParticipant.identity}
-        agentIdentity={agent?.identity}
-      />
+      {!showTranscript && latest ? (
+        <p className="call-latest">
+          <span>{latestSpeaker}</span>
+          {latest.text}
+        </p>
+      ) : null}
+
+      {showTranscript ? (
+        <div className="call-transcript">
+          <TranscriptPanel
+            items={transcript}
+            localIdentity={localParticipant.identity}
+            agentIdentity={agent?.identity}
+          />
+        </div>
+      ) : null}
 
       <RoomAudioRenderer />
-      <StartAudio
-        label="Enable audio playback"
-        className="start-audio"
-      />
+      <StartAudio label="Enable audio playback" className="start-audio" />
     </div>
   )
 }

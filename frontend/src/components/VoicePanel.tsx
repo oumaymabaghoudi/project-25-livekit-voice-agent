@@ -49,42 +49,63 @@ export function VoicePanel({ onConnectionChange, onSessionEnd }: Props) {
   }
 
   return (
-    <section className="card voice-card" aria-labelledby="voice-heading">
-      <div className="card-heading">
-        <div>
-          <p className="eyebrow">Real-time voice</p>
-          <h2 id="voice-heading">Talk to the reservation agent</h2>
-        </div>
-        <span className="live-badge">
-          <span className="status-dot" aria-hidden="true" />
-          LiveKit
-        </span>
-      </div>
-
+    <section
+      className={`card voice-card ${session ? 'is-live' : ''}`}
+      aria-label="Voice assistant"
+    >
       {!session ? (
-        <div className="voice-start">
-          <div className="voice-orb" aria-hidden="true">
-            <span />
-            <span />
-            <span />
+        <>
+          <div className="card-heading">
+            <div>
+              <p className="eyebrow">Real-time voice</p>
+              <h2 id="voice-heading">Talk to the reservation agent</h2>
+            </div>
+            <span className="live-badge">
+              <span className="status-dot" aria-hidden="true" />
+              LiveKit
+            </span>
           </div>
-          <p>
-            Start a live conversation. The agent can check availability and
-            create a reservation, but only after you confirm the details.
-          </p>
-          <button
-            type="button"
-            className="primary-button"
-            onClick={() => void startSession()}
-            disabled={starting}
-          >
-            {starting ? 'Connecting…' : 'Start voice assistant'}
-          </button>
-          <p className="muted small">
-            Allow microphone access when your browser asks. Headphones reduce
-            echo and make interruptions work better.
-          </p>
-        </div>
+
+          <div className="voice-hero">
+            <div className="voice-hero-main">
+              <div className="voice-orb" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </div>
+              <div className="voice-hero-copy">
+                <p className="eyebrow">LiveKit · WebRTC</p>
+                <h3>Ready when you are</h3>
+                <p>
+                  Start a live conversation. The agent can check availability
+                  and create a reservation, but only after you confirm the
+                  details.
+                </p>
+              </div>
+            </div>
+
+            <div className="voice-features">
+              <span>Streaming voice</span>
+              <span>Live transcript</span>
+              <span>Booking tools</span>
+            </div>
+
+            <button
+              type="button"
+              className="primary-button voice-start-button"
+              onClick={() => void startSession()}
+              disabled={starting}
+            >
+              <span className="voice-start-icon" aria-hidden="true" />
+              {starting ? 'Connecting…' : 'Start voice assistant'}
+            </button>
+
+            <p className="voice-note">
+              Allow microphone access when prompted. Headphones reduce echo and
+              make interruptions work better.
+            </p>
+          </div>
+        </>
       ) : (
         <LiveKitRoom
           token={session.token}

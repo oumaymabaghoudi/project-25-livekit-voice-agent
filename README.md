@@ -42,9 +42,10 @@ Completed and verified:
   - the Vite proxy uses `VITE_BACKEND_URL` or `BACKEND_URL`;
   - n8n uses `PROJECT25_BACKEND_URL`;
   - docs and examples were updated.
-- n8n webhook secret was rotated. No secret is committed to git.
-- n8n workflow uses Header Auth, reads `PROJECT25_BACKEND_URL`, and posts to
-  `/crm/tickets`.
+- the n8n webhook secret is supplied through `N8N_WEBHOOK_SECRET`; no secret
+  is committed to git.
+- the n8n workflow validates `x-webhook-secret`, reads `PROJECT25_BACKEND_URL`,
+  and posts to `/crm/tickets`.
 - A real audio conversation was driven through the full STT-LLM-TTS pipeline
   with `lk agent debugger start --audio`.
 - The agent checked availability and booked `Test Caller` on `2027-06-15` at
@@ -77,7 +78,7 @@ flowchart LR
     Agent -->|availability and booking tools| API
     API --> DB[(SQLite)]
     Agent -->|post-call report| N8N[n8n :5678]
-    N8N -->|Header Auth + CRM ticket| API
+    N8N -->|x-webhook-secret + CRM ticket| API
     Agent -.->|fallback if n8n fails| API
 ```
 
@@ -190,9 +191,8 @@ docker exec project25-n8n n8n publish:workflow \
   --id=9f2c7a41-6b3e-4d8a-9c1f-2e5b7a9d0c4e
 ```
 
-Then enable the workflow in the n8n UI. Create a Header Auth credential named
-`Project 25 Webhook Header Auth` with header `x-webhook-secret` and the same
-secret value.
+Then enable the workflow in the n8n UI. The workflow reads `N8N_WEBHOOK_SECRET`
+from the n8n container environment, so no credential has to be created manually.
 
 ### 6.3 Agent worker
 
@@ -256,7 +256,7 @@ The workflow is `n8n/workflow.json`.
 Flow:
 
 1. `Call completed webhook` receives `POST /webhook/reservation-call`.
-2. Header Auth checks `x-webhook-secret`.
+2. The `Secret valid?` node compares `x-webhook-secret` with `$env.N8N_WEBHOOK_SECRET`.
 3. `Validate and normalize` validates the payload and resolves the backend URL.
 4. `Has reservation?` routes to the reservation or follow-up branch.
 5. The matching HTTP Request node posts to `PROJECT25_BACKEND_URL/crm/tickets`.
@@ -421,13 +421,13 @@ Post-call verification:
 ## 14. Security notes
 
 - `agent/.env.local` and `.env.n8n` must stay out of git.
-- The n8n webhook uses Header Auth with `x-webhook-secret`.
+- The n8n workflow checks `x-webhook-secret` against `N8N_WEBHOOK_SECRET`.
 - FastAPI `/crm/tickets` also requires the shared secret.
 - CORS is restricted by `ALLOWED_ORIGINS`.
 - LiveKit tokens have a configurable TTL.
 - The demo token endpoint does not authenticate end users.
 - Rate limits are in memory and reset when the backend restarts.
-- The n8n webhook secret was rotated during final verification.
+- The n8n webhook secret is provided through `.env.n8n` and is not committed.
 - Do not print secrets in logs, README files, screenshots, or commit messages.
 
 ## 15. Troubleshooting
@@ -447,8 +447,9 @@ docker exec project25-n8n n8n list:workflow --active=true
 
 ### n8n returns 403
 
-The `x-webhook-secret` header does not match the n8n environment. Update the
-Header Auth credential and `N8N_WEBHOOK_SECRET` together.
+The `x-webhook-secret` header does not match the n8n environment. Update
+`N8N_WEBHOOK_SECRET` in `.env.n8n`, restart n8n, and use the same value in
+`agent/.env.local`.
 
 ### n8n cannot reach FastAPI
 
@@ -544,8 +545,8 @@ Through `PROJECT25_BACKEND_URL`, which defaults to
 
 ### 10. How is n8n authenticated?
 
-The webhook and both CRM HTTP nodes use Header Auth with
-`x-webhook-secret`.
+The webhook checks `x-webhook-secret` against `N8N_WEBHOOK_SECRET`; both CRM
+HTTP nodes send that same header.
 
 ### 11. What happens if n8n is down?
 

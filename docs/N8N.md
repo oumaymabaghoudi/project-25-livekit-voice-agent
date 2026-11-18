@@ -23,14 +23,14 @@ LiveKit session ends
 ## Setup
 
 1. Import `n8n/workflow.json` into n8n.
-2. Create a Header Auth credential named `Project 25 Webhook Header Auth` with
-   header `x-webhook-secret` and the same value as `N8N_WEBHOOK_SECRET` in
-   `agent/.env.local`. The workflow references it on the Webhook node and both
-   CRM HTTP Request nodes.
+2. Set `N8N_WEBHOOK_SECRET` in the n8n container environment and use the
+   same value in `agent/.env.local`. The `Secret valid?` node compares the
+   incoming `x-webhook-secret` header with `$env.N8N_WEBHOOK_SECRET`; both CRM
+   HTTP Request nodes send the same header.
 3. Set `PROJECT25_BACKEND_URL` in the n8n container environment (default
    `http://host.docker.internal:8001`). The CRM nodes POST to its `/crm/tickets`
-   endpoint. Keep `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` so the Code node can read
-   the variable.
+   endpoint. Keep `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` so the workflow can read
+   both environment variables.
 4. Publish/activate the workflow.
 5. Set the agent's `N8N_WEBHOOK_URL` to the production webhook URL.
 
@@ -59,7 +59,7 @@ curl -X POST http://localhost:5678/webhook/reservation-call \
 ```
 
 The workflow has been validated end-to-end against the Project 25 Docker n8n
-instance (n8n 2.47.5) and the FastAPI backend. Both branches were exercised:
+instance (n8n 2.48.4) and the FastAPI backend. Both branches were exercised:
 reservation calls route through **Persist reservation CRM ticket**, follow-up
 calls route through **Persist follow-up CRM ticket**, and replayed payloads
 return the existing ticket without creating duplicates. A missing or wrong

@@ -1,8 +1,15 @@
 import { useEffect, useRef } from 'react'
-import type { TextStreamData } from '@livekit/components-react'
+
+export type TranscriptEntry = {
+  id: string
+  identity: string
+  text: string
+  timestamp: number
+  final?: boolean
+}
 
 type Props = {
-  items: TextStreamData[]
+  items: TranscriptEntry[]
   localIdentity: string
   agentIdentity?: string
 }
@@ -35,14 +42,13 @@ export function TranscriptPanel({
       ) : (
         <ol className="transcript-list" ref={listRef} aria-live="polite">
           {items.map((item) => {
-            const isLocal = item.participantInfo.identity === localIdentity
+            const isLocal = item.identity === localIdentity
             const isAgent =
-              Boolean(agentIdentity) &&
-              item.participantInfo.identity === agentIdentity
+              Boolean(agentIdentity) && item.identity === agentIdentity
 
             return (
               <li
-                key={item.streamInfo.id}
+                key={item.id}
                 className={`transcript-line ${
                   isLocal ? 'from-user' : isAgent ? 'from-agent' : ''
                 }`}
