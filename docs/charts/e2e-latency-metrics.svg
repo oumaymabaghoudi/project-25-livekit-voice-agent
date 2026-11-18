@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 340" role="img">
+<title>End-to-end latency — latency_metrics</title>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="72" y="28" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#0f172a">End-to-end latency — latency_metrics</text>
+<line x1="72" y1="288.0" x2="932" y2="288.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="62" y="292.0" text-anchor="end" font-family="Inter, Arial, sans-serif" font-size="11" fill="#64748b">1748</text>
+<line x1="72" y1="229.0" x2="932" y2="229.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="62" y="233.0" text-anchor="end" font-family="Inter, Arial, sans-serif" font-size="11" fill="#64748b">1856</text>
+<line x1="72" y1="170.0" x2="932" y2="170.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="62" y="174.0" text-anchor="end" font-family="Inter, Arial, sans-serif" font-size="11" fill="#64748b">1963</text>
+<line x1="72" y1="111.0" x2="932" y2="111.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="62" y="115.0" text-anchor="end" font-family="Inter, Arial, sans-serif" font-size="11" fill="#64748b">2071</text>
+<line x1="72" y1="52.0" x2="932" y2="52.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="62" y="56.0" text-anchor="end" font-family="Inter, Arial, sans-serif" font-size="11" fill="#64748b">2179</text>
+<polyline points="72.0,127.2 502.0,271.7 932.0,68.3" fill="none" stroke="#4f46e5" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="72.0" cy="127.2" r="4" fill="#ffffff" stroke="#4f46e5" stroke-width="2"/>
+<circle cx="502.0" cy="271.7" r="4" fill="#ffffff" stroke="#4f46e5" stroke-width="2"/>
+<circle cx="932.0" cy="68.3" r="4" fill="#ffffff" stroke="#4f46e5" stroke-width="2"/>
+<text x="72" y="324" font-family="Inter, Arial, sans-serif" font-size="11" fill="#64748b">Turn index</text>
+<text x="18" y="170.0" transform="rotate(-90 18 170.0)" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="11" fill="#64748b">Milliseconds</text>
+</svg>
