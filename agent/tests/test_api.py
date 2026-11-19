@@ -174,3 +174,74 @@ def test_cors_allows_frontend_origin(client) -> None:
     )
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == ("http://localhost:5173")
+
+
+@pytest.fixture()
+def auth_client(tmp_path, monkeypatch):
+    monkeypatch.setenv("RESERVATIONS_DB_PATH", str(tmp_path / "auth.sqlite3"))
+    monkeypatch.setenv("RATE_LIMIT_DB_PATH", str(tmp_path / "auth-limits.sqlite3"))
+    monkeypatch.setenv("DEMO_PASSPHRASE", "demo-pass")
+    monkeypatch.setenv("SESSION_SECRET", "stable-test-secret")
+    monkeypatch.setenv("N8N_WEBHOOK_SECRET", "test-secret")
+    monkeypatch.setenv("LIVEKIT_API_KEY", "lk-key")
+    monkeypatch.setenv(
+        "LIVEKIT_API_SECRET",
+        "lk-secret-0123456789abcdef0123456789abcdef",
+    )
+    monkeypatch.setenv("LIVEKIT_URL", "wss://example.livekit.cloud")
+
+    import api
+
+    with TestClient(api.create_app()) as test_client:
+        yield test_client
+
+
+def test_session_endpoint_reports_auth_disabled(client) -> None:
+    response = client.get("/session")
+
+    assert response.status_code == 200
+    assert response.json() == {"auth_required": False, "authenticated": True}
+
+
+def test_login_is_required_for_token(auth_client) -> None:
+    status = auth_client.get("/session")
+    assert status.json() == {"auth_required": True, "authenticated": False}
+
+    denied = auth_client.post("/token")
+    assert denied.status_code == 401
+
+    wrong = auth_client.post("/session", json={"passphrase": "wrong"})
+    assert wrong.status_code == 401
+
+    login = auth_client.post("/session", json={"passphrase": "demo-pass"})
+    assert login.status_code == 200
+    assert "project25_session" in auth_client.cookies
+
+    allowed = auth_client.post("/token")
+    assert allowed.status_code == 201
+
+    logout = auth_client.post("/logout")
+    assert logout.status_code == 200
+    assert auth_client.post("/token").status_code == 401
+
+
+def test_rate_limits_are_shared_across_app_instances(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("RATE_LIMIT_DB_PATH", str(tmp_path / "shared.sqlite3"))
+    monkeypatch.setenv("TOKEN_RATE_LIMIT", "2")
+    monkeypatch.setenv("RESERVATIONS_DB_PATH", str(tmp_path / "shared-api.sqlite3"))
+    monkeypatch.setenv("LIVEKIT_API_KEY", "lk-key")
+    monkeypatch.setenv(
+        "LIVEKIT_API_SECRET",
+        "lk-secret-0123456789abcdef0123456789abcdef",
+    )
+    monkeypatch.setenv("LIVEKIT_URL", "wss://example.livekit.cloud")
+
+    import api
+
+    with TestClient(api.create_app()) as first:
+        assert first.post("/token").status_code == 201
+        assert first.post("/token").status_code == 201
+        assert first.post("/token").status_code == 429
+
+    with TestClient(api.create_app()) as second:
+        assert second.post("/token").status_code == 429

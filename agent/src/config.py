@@ -7,10 +7,12 @@ monkeypatch them without reloading modules. Secrets are never logged.
 from __future__ import annotations
 
 import os
+import secrets
 from dataclasses import dataclass
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+_GENERATED_SESSION_SECRET = secrets.token_urlsafe(32)
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -83,6 +85,11 @@ class AgentConfig:
     backend_timeout_seconds: float
     n8n_webhook_url: str | None
     n8n_webhook_secret: str | None
+    crm_webhook_url: str | None
+    crm_webhook_secret: str | None
+    crm_webhook_header: str
+    crm_webhook_timeout_seconds: float
+    crm_webhook_retries: int
     post_call_enabled: bool
     post_call_artifact_dir: Path
     today: str | None
@@ -116,6 +123,11 @@ class AgentConfig:
             backend_timeout_seconds=_env_float("BACKEND_TIMEOUT_SECONDS", 5.0),
             n8n_webhook_url=os.getenv("N8N_WEBHOOK_URL") or None,
             n8n_webhook_secret=os.getenv("N8N_WEBHOOK_SECRET") or None,
+            crm_webhook_url=os.getenv("CRM_WEBHOOK_URL") or None,
+            crm_webhook_secret=os.getenv("CRM_WEBHOOK_SECRET") or None,
+            crm_webhook_header=os.getenv("CRM_WEBHOOK_HEADER", "X-Webhook-Secret"),
+            crm_webhook_timeout_seconds=_env_float("CRM_WEBHOOK_TIMEOUT_SECONDS", 10.0),
+            crm_webhook_retries=max(1, _env_int("CRM_WEBHOOK_RETRIES", 3)),
             post_call_enabled=_env_bool("POST_CALL_ENABLED", True),
             post_call_artifact_dir=_env_path(
                 "POST_CALL_ARTIFACT_DIR", PROJECT_ROOT / "post_call_artifacts"
@@ -140,6 +152,7 @@ class AgentConfig:
             "backend_url": self.backend_url,
             "post_call_enabled": self.post_call_enabled,
             "n8n_webhook_configured": bool(self.n8n_webhook_url),
+            "crm_webhook_configured": bool(self.crm_webhook_url),
         }
 
 
@@ -151,6 +164,15 @@ class ApiConfig:
     token_ttl_seconds: int
     webhook_secret: str | None
     reservations_db_path: Path | None
+    rate_limit_db_path: Path
+    token_rate_limit: int
+    booking_rate_limit: int
+    crm_rate_limit: int
+    rate_limit_window_seconds: float
+    demo_passphrase: str | None
+    session_secret: str
+    session_ttl_seconds: int
+    session_cookie_secure: bool
 
     @classmethod
     def from_env(cls) -> ApiConfig:
@@ -171,4 +193,17 @@ class ApiConfig:
             token_ttl_seconds=_env_int("TOKEN_TTL_SECONDS", 3600),
             webhook_secret=os.getenv("N8N_WEBHOOK_SECRET") or None,
             reservations_db_path=db_path,
+            rate_limit_db_path=_env_path(
+                "RATE_LIMIT_DB_PATH", PROJECT_ROOT / "rate_limits.sqlite3"
+            ),
+            token_rate_limit=max(1, _env_int("TOKEN_RATE_LIMIT", 60)),
+            booking_rate_limit=max(1, _env_int("BOOKING_RATE_LIMIT", 120)),
+            crm_rate_limit=max(1, _env_int("CRM_RATE_LIMIT", 120)),
+            rate_limit_window_seconds=max(
+                1.0, _env_float("RATE_LIMIT_WINDOW_SECONDS", 60.0)
+            ),
+            demo_passphrase=os.getenv("DEMO_PASSPHRASE") or None,
+            session_secret=os.getenv("SESSION_SECRET") or _GENERATED_SESSION_SECRET,
+            session_ttl_seconds=max(60, _env_int("SESSION_TTL_SECONDS", 8 * 60 * 60)),
+            session_cookie_secure=_env_bool("SESSION_COOKIE_SECURE", False),
         )

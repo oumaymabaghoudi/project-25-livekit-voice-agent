@@ -483,23 +483,32 @@ post-call delivery.
 
 ## 16. What is left
 
-Remaining work and known gaps:
+Completed in this pass:
+
+- Signed cookie demo sign-in for `POST /token` (`DEMO_PASSPHRASE`,
+  `SESSION_SECRET`, `SESSION_TTL_SECONDS`, `SESSION_COOKIE_SECURE`).
+- Shared SQLite rate limiting across workers instead of in-memory counters.
+- Generic CRM webhook adapter while SQLite remains the durable ticket store.
+- Automated browser E2E for join, book, disconnect, reservation refresh, and
+  sign-in gating, with a CI job.
+- Frontend code splitting; the main chunk is about 225 kB and LiveKit is loaded
+  in separate chunks.
+- Production secret-management guidance and a manual audio checklist in
+  `docs/SECURITY.md` and `docs/TESTING.md`.
+
+Remaining:
 
 - Verify automatic post-call delivery on a real LiveKit room disconnect with a
-  browser or room participant. The handler itself is verified, but the
-  debugger does not trigger it.
-- Test real human audio quality, barge-in, and interruption behavior in a
-  browser with a microphone.
-- Replace the local SQLite CRM ticket store with the real CRM if required.
-- Add end-user authentication to the demo token endpoint.
-- Replace in-memory rate limiting with a shared store for multi-process
-  deployments.
-- Improve latency toward the `<500 ms` target; the current recorded baseline
-  does not meet it.
-- Reduce the frontend bundle size or add code splitting.
-- Add an automated browser E2E test for join, book, disconnect, and post-call.
-- Add production secret management instead of local env files.
-- Re-run the full checks after any further agent or workflow changes.
+  browser participant. The handler and artifact path are covered by
+  `agent/tests/test_post_call.py`; the debugger does not trigger the hook.
+- Human-only audio checks: microphone quality, echo, barge-in, and
+  interruption behavior (see `docs/TESTING.md`).
+- Improve measured latency toward the `<500 ms` target; the current baseline
+  remains above it.
+- Add per-user accounts, authorization on reservation reads, and an audit log
+  if the demo passphrase is not sufficient.
+- For multi-host deployments, replace the SQLite rate-limit store with Redis or
+  an API gateway and add encryption at rest.
 
 ## 17. FAQ
 
@@ -583,64 +592,69 @@ Publish it and enable it in the n8n UI. Verify with
 
 The workflow is inactive or the webhook registration has not propagated yet.
 
-### 18. How do I test the webhook?
+### 17. How do I test the webhook?
 
 POST to `http://127.0.0.1:5678/webhook/reservation-call` with
 `x-webhook-secret` and a valid payload.
 
-### 19. What does the post-call report contain?
+### 18. What does the post-call report contain?
 
 Session metadata, transcript, tool calls, reservations, latency, usage, errors,
 and non-secret agent configuration.
 
-### 20. Does the debugger trigger post-call automatically?
+### 19. Does the debugger trigger post-call automatically?
 
 No. It runs in console mode and does not emit the server's `on_session_end`
 hook. The handler was verified separately with the real session report.
 
-### 21. How was the real voice conversation tested?
+### 20. How was the real voice conversation tested?
 
 With `lk agent debugger start --audio`, which speaks user turns through LiveKit
 Inference TTS into the agent's full STT-LLM-TTS pipeline.
 
-### 22. Was the booking saved to the real database?
+### 21. Was the booking saved to the real database?
 
 Yes. Reservation id `6` is `Test Caller`, `2027-06-15`, `10:00`.
 
-### 23. Was a CRM ticket created?
+### 22. Was a CRM ticket created?
 
 Yes. The post-call path created exactly one new ticket with source
 `n8n-reservation`.
 
-### 24. How many CRM tickets are in the database now?
+### 23. How many CRM tickets are in the database now?
 
 Two: the historical Nora ticket and the new Test Caller ticket.
 
-### 25. How do I run the tests?
+### 24. How do I run the tests?
 
 Run `uv run pytest -q` from `agent/`.
 
-### 26. How do I lint the frontend?
+### 25. How do I lint the frontend?
 
 Run `npm run lint` from `frontend/`.
 
-### 27. Did the frontend build pass?
+### 26. Did the frontend build pass?
 
-Yes. `npm run build` succeeded, with a non-fatal chunk-size warning.
+Yes. `npm run build` succeeds and LiveKit is split into separate chunks.
 
-### 28. What latency was measured?
+### 27. What latency was measured?
 
 Baseline end-to-end mean was `2072.2 ms`, median `1771.1 ms`, P95 `3608.3 ms`.
 
-### 29. Is the `<500 ms` target achieved?
+### 28. Is the `<500 ms` target achieved?
 
 No. The recorded data does not meet the target, and the README does not claim it
 does.
 
-### 30. What is the most important remaining task?
+### 29. What is the most important remaining task?
 
 Verify automatic post-call delivery on a real browser or LiveKit room
-disconnect, then re-run the full checks.
+disconnect, then complete the manual audio checklist.
+
+### 30. How do I run the browser E2E tests?
+
+From `frontend/`, run `npm ci`, `npx playwright install --with-deps chromium`,
+then `npm run test:e2e`. See `docs/TESTING.md` for the WSL workaround.
 
 ## Team
 

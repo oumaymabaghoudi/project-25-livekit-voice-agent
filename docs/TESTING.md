@@ -99,24 +99,64 @@ lk agent debugger stop
 
 Restart the debugger after code edits. A running session keeps the old code.
 
+## Automated browser E2E
+
+`frontend/e2e/voice-studio.spec.ts` covers sign-in gating, room join, the
+in-call console, End/disconnect, the reservation refresh, and the return to the
+pre-call view. The API is mocked with Playwright routes, and LiveKit is replaced
+with stubs through the `E2E=1` Vite alias in `frontend/vite.config.ts`, so the
+test needs no LiveKit credentials or agent worker.
+
+```bash
+cd frontend
+npm ci
+npx playwright install --with-deps chromium
+npm run test:e2e
+```
+
+On WSL without root access, install the browser dependencies into a local
+directory and point `LD_LIBRARY_PATH` at it before running the tests:
+
+```bash
+mkdir -p /tmp/pwlibs && cd /tmp/pwlibs
+apt-get download libnspr4 libnss3 libasound2t64
+for f in *.deb; do dpkg-deb -x "$f" extracted; done
+cd .../frontend
+LD_LIBRARY_PATH=/tmp/pwlibs/extracted/usr/lib/x86_64-linux-gnu npm run test:e2e
+```
+
+The post-call path is covered separately by
+`agent/tests/test_post_call.py::test_handle_session_end_delivers_ticket_and_writes_artifact`,
+which drives the real session-end handler with a fake report and asserts the
+artifact and CRM ticket.
+
 ## Manual end-to-end checklist
 
-1. Start FastAPI, the agent worker, and the frontend.
-2. Open the frontend and allow microphone access.
-3. Confirm the agent greets you.
+1. Start FastAPI, the agent worker, and the frontend. Set `DEMO_PASSPHRASE` and
+   sign in when the gate is enabled.
+2. Open the frontend with a real microphone and headphones; allow mic access.
+3. Confirm the agent greets you and the live transcript matches what you said.
 4. Ask for availability on a valid future date.
 5. Book a slot, confirm the read-back, and verify the reservation appears in
    the table.
 6. Try to book the same slot again; expect a conflict message.
-7. Interrupt the agent while it is speaking; confirm it yields.
-8. End the call and check `agent/post_call_artifacts/` and the n8n execution.
-9. Check `agent/latency_turns.csv` and run the analyzer.
+7. Interrupt the agent while it is speaking; confirm it yields within one
+   phrase and does not talk over you.
+8. Move the microphone close to the speakers to induce echo; confirm noise
+   cancellation stops the agent from transcribing itself.
+9. Switch microphones in the in-call selector and confirm the level changes.
+10. End the call and check `agent/post_call_artifacts/`, the CRM ticket count,
+    and the n8n execution. Confirm the UI returns to the pre-call view.
+11. Check `agent/latency_turns.csv` and run the analyzer.
+
+Steps 1-6 and 10-11 are also exercised in automated form by the E2E and Python
+tests above. Steps 7-9 need physical audio hardware and a human listener; they
+cannot be verified by the automated suite.
 
 ## What is not covered
 
-- No browser E2E test framework is configured.
-- No automated test sends a real n8n webhook; delivery is tested at the payload
-  level only.
-- Audio quality and barge-in require an audio simulation or a real call.
+- No automated test sends a real n8n webhook or starts a real LiveKit room;
+  delivery is tested at the payload/handler level and the UI with stubs.
+- Audio quality, echo, and barge-in require the manual checklist above.
 - The committed historical latency files predate the current recorder, so they
   do not include STT or end-of-turn measurements.

@@ -2,8 +2,9 @@
 
 ## Secrets
 
-Secrets live in `agent/.env.local`, which is ignored by git. Never commit it or
-paste its contents into logs, issues, or screenshots.
+For local development, secrets live in `agent/.env.local` and `.env.n8n`, which
+are ignored by git. Never commit them or paste their contents into logs, issues,
+or screenshots.
 
 Required secrets:
 
@@ -11,25 +12,44 @@ Required secrets:
 - `LIVEKIT_API_SECRET`
 - `LIVEKIT_URL`
 
-Optional secret:
+Optional secrets:
 
 - `N8N_WEBHOOK_SECRET` — shared between the agent, n8n, and the backend CRM
   endpoint.
+- `CRM_WEBHOOK_SECRET` — shared with an external CRM webhook when configured.
+- `DEMO_PASSPHRASE` — enables the demo sign-in gate on `POST /token`.
+- `SESSION_SECRET` — signs session cookies; set a stable shared value in
+  production or sessions invalidate on restart.
 
 `agent/.env.example` documents variable names and safe defaults only.
+
+Production secret management:
+
+- Inject these values as environment variables from a managed secret store
+  (AWS Secrets Manager, GCP Secret Manager, Azure Key Vault, HashiCorp Vault, or
+  GitHub Environment secrets). Do not ship `.env.local` to production.
+- Give each environment its own values and rotate `N8N_WEBHOOK_SECRET`,
+  `CRM_WEBHOOK_SECRET`, `SESSION_SECRET`, and LiveKit keys on a schedule.
+- Rotation is zero-downtime for webhooks when both the agent and n8n/CRM read the
+  secret from the environment at request time; restart workers after rotation.
+- Set `SESSION_COOKIE_SECURE=true` and serve the API over HTTPS in production.
 
 ## Token issuance
 
 `POST /token` creates a scoped LiveKit token with room-join, publish, and
 subscribe grants. The token also dispatches the `agent` worker to the room.
 
-Current limitations:
+Authentication:
 
-- The token endpoint is public. Add authentication or a signed session before
-  exposing it outside a demo.
+- When `DEMO_PASSPHRASE` is set, `POST /session` accepts the passphrase and sets
+  an `HttpOnly`, `SameSite=Strict` signed cookie. `POST /token` requires that
+  cookie; `GET /session` reports the current state and `POST /logout` clears it.
+- The cookie is HMAC-signed and expires after `SESSION_TTL_SECONDS`. Several
+  workers can verify it when they share `SESSION_SECRET`.
+- If `DEMO_PASSPHRASE` is unset, the token endpoint stays public for the local
+  demo. Configure it before exposing the API.
 - Tokens expire after `TOKEN_TTL_SECONDS` (default one hour).
-- The endpoint is rate-limited per client IP, but the limiter is in memory and
-  resets on restart.
+- Session creation and token issuance are rate-limited per client IP.
 
 ## Webhook authentication
 
@@ -61,10 +81,13 @@ server. Do not use `*` with credentials in production.
 
 ## Rate limiting
 
-The API limits token, booking, and CRM routes with an in-memory sliding window.
-This protects a single-process demo from accidental loops. It is not a
-distributed rate limiter; use Redis or an API gateway for multi-worker
-deployments.
+Token, booking, and CRM routes use a sliding window stored in
+`RATE_LIMIT_DB_PATH` (SQLite, WAL mode). All backend workers sharing that file
+see the same counters, so the limit survives restarts and applies across
+processes on one host. For multiple hosts, use Redis or an API gateway instead.
+
+Limits are configurable with `TOKEN_RATE_LIMIT`, `BOOKING_RATE_LIMIT`,
+`CRM_RATE_LIMIT`, and `RATE_LIMIT_WINDOW_SECONDS`.
 
 ## Personal data
 
@@ -91,9 +114,9 @@ transcripts.
 
 ## Known gaps
 
-- No user accounts or authorization on reservation reads.
-- No CSRF protection because the frontend uses JSON requests to a same-origin
-  proxy; revisit if cookies are added.
+- The demo passphrase is a shared gate, not per-user accounts; reservation reads
+  are still unauthenticated.
+- CSRF risk is limited by `SameSite=Strict` cookies and JSON requests, but an
+  origin check or CSRF token is advisable for a production login.
 - No encryption at rest for SQLite.
-- No secret rotation procedure.
 - No audit log beyond application logs and CRM tickets.

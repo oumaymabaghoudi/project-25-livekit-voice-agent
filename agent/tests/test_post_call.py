@@ -8,6 +8,7 @@ from post_call import (
     extract_tool_calls,
     extract_transcript,
     handle_session_end,
+    register_session_state,
     write_artifact,
 )
 
@@ -174,3 +175,48 @@ def test_write_artifact_creates_json_file(tmp_path) -> None:
     assert path is not None
     assert path.name == "room_1.json"
     assert json.loads(path.read_text(encoding="utf-8"))["summary"] == "done"
+
+
+async def test_handle_session_end_delivers_ticket_and_writes_artifact(
+    tmp_path, monkeypatch
+) -> None:
+    import backend_client
+    import post_call
+
+    monkeypatch.setenv("POST_CALL_ENABLED", "true")
+    monkeypatch.setenv("POST_CALL_ARTIFACT_DIR", str(tmp_path))
+    monkeypatch.setenv("N8N_WEBHOOK_URL", "")
+
+    calls = []
+
+    async def fake_crm_ticket(ticket, **kwargs):
+        calls.append(ticket)
+        return backend_client.BackendResult(True, 201, "created", {})
+
+    async def fake_reservations(**kwargs):
+        return []
+
+    monkeypatch.setattr(post_call, "post_crm_ticket", fake_crm_ticket)
+    monkeypatch.setattr(post_call, "list_reservations", fake_reservations)
+
+    config = AgentConfig.from_env()
+    recorder = SimpleNamespace(close=lambda reason: {"turns": 0})
+    register_session_state("room-e2e", recorder, config)
+
+    ctx = SimpleNamespace(
+        simulation_context=lambda: None,
+        room=SimpleNamespace(name="room-e2e"),
+        job=SimpleNamespace(id="job-e2e"),
+        make_session_report=fake_report,
+    )
+
+    await handle_session_end(ctx)
+
+    assert len(calls) == 1
+    assert calls[0]["idempotency_key"] == "room-e2e:job-1"
+    assert calls[0]["source"] == "agent"
+    artifacts = list(tmp_path.glob("room-e2e.json"))
+    assert len(artifacts) == 1
+    assert json.loads(artifacts[0].read_text(encoding="utf-8"))["session_id"] == (
+        "room-e2e"
+    )

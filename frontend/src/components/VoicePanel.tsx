@@ -1,9 +1,15 @@
-import { useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { LiveKitRoom } from '@livekit/components-react'
-import { createVoiceSession } from '../api'
-import type { VoiceSession } from '../types'
-import { AssistantSession } from './AssistantSession'
+import { createVoiceSession, getSessionStatus, signOut } from '../api'
+import type { SessionStatus, VoiceSession } from '../types'
 import { ErrorBoundary } from './ErrorBoundary'
+import { SessionLogin } from './SessionLogin'
+
+const AssistantSession = lazy(() =>
+  import('./AssistantSession').then((module) => ({
+    default: module.AssistantSession,
+  })),
+)
 
 type Props = {
   onConnectionChange: (connected: boolean) => void
@@ -12,11 +18,40 @@ type Props = {
 
 export function VoicePanel({ onConnectionChange, onSessionEnd }: Props) {
   const [session, setSession] = useState<VoiceSession | null>(null)
+  const [sessionStatus, setSessionStatus] = useState<SessionStatus | null>(null)
   const [starting, setStarting] = useState(false)
   const [error, setError] = useState('')
   const ended = useRef(false)
 
+  useEffect(() => {
+    let active = true
+    getSessionStatus()
+      .then((status) => {
+        if (active) setSessionStatus(status)
+      })
+      .catch(() => {
+        if (active) {
+          setSessionStatus({ auth_required: false, authenticated: true })
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  async function logout() {
+    try {
+      await signOut()
+      setSessionStatus({ auth_required: true, authenticated: false })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to sign out.')
+    }
+  }
+
   async function startSession() {
+    if (!sessionStatus?.authenticated) {
+      return
+    }
     setStarting(true)
     setError('')
     ended.current = false
@@ -66,6 +101,25 @@ export function VoicePanel({ onConnectionChange, onSessionEnd }: Props) {
             </span>
           </div>
 
+          {sessionStatus && !sessionStatus.authenticated ? (
+            <SessionLogin
+              onSuccess={() =>
+                setSessionStatus({ ...sessionStatus, authenticated: true })
+              }
+            />
+          ) : null}
+
+          {sessionStatus?.auth_required && sessionStatus.authenticated ? (
+            <button
+              type="button"
+              className="ghost-button session-signout"
+              data-testid="session-signout"
+              onClick={() => void logout()}
+            >
+              Sign out
+            </button>
+          ) : null}
+
           <div className="voice-hero">
             <div className="voice-hero-main">
               <div className="voice-orb" aria-hidden="true">
@@ -94,10 +148,15 @@ export function VoicePanel({ onConnectionChange, onSessionEnd }: Props) {
               type="button"
               className="primary-button voice-start-button"
               onClick={() => void startSession()}
-              disabled={starting}
+              data-testid="voice-start"
+              disabled={starting || !sessionStatus?.authenticated}
             >
               <span className="voice-start-icon" aria-hidden="true" />
-              {starting ? 'Connecting…' : 'Start voice assistant'}
+              {starting
+                ? 'Connecting…'
+                : sessionStatus?.authenticated
+                  ? 'Start voice assistant'
+                  : 'Sign in to start'}
             </button>
 
             <p className="voice-note">
@@ -137,7 +196,9 @@ export function VoicePanel({ onConnectionChange, onSessionEnd }: Props) {
               )
             }
           >
-            <AssistantSession />
+            <Suspense fallback={<p className="voice-note">Loading call console…</p>}>
+              <AssistantSession />
+            </Suspense>
           </ErrorBoundary>
         </LiveKitRoom>
       )}

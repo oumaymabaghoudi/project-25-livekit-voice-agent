@@ -19,3 +19,8 @@ export type VoiceSession = {
   token: string
   roomName?: string
 }
+
+export type SessionStatus = {
+  auth_required: boolean
+  authenticated: boolean
+}

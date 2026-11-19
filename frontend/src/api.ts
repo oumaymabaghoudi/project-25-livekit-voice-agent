@@ -1,4 +1,9 @@
-import type { Reservation, TokenResponse, VoiceSession } from './types'
+import type {
+  Reservation,
+  SessionStatus,
+  TokenResponse,
+  VoiceSession,
+} from './types'
 
 const API_BASE = (import.meta.env.VITE_API_BASE ?? '').replace(/\/$/, '')
 
@@ -30,6 +35,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     const response = await fetch(`${API_BASE}${path}`, {
       ...init,
+      credentials: 'include',
       signal: controller.signal,
       headers: {
         Accept: 'application/json',
@@ -55,6 +61,21 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export function fetchReservations(): Promise<Reservation[]> {
   return request<Reservation[]>('/api/reservations')
+}
+
+export function getSessionStatus(): Promise<SessionStatus> {
+  return request<SessionStatus>('/api/session')
+}
+
+export async function signIn(passphrase: string): Promise<void> {
+  await request('/api/session', {
+    method: 'POST',
+    body: JSON.stringify({ passphrase }),
+  })
+}
+
+export async function signOut(): Promise<void> {
+  await request('/api/logout', { method: 'POST' })
 }
 
 export async function createVoiceSession(): Promise<VoiceSession> {

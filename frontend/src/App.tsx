@@ -1,10 +1,15 @@
-import { useMemo, useState } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import '@livekit/components-styles'
 import './App.css'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { ReservationTable } from './components/ReservationTable'
-import { VoicePanel } from './components/VoicePanel'
 import { useReservations } from './hooks/useReservations'
+
+const VoicePanel = lazy(() =>
+  import('./components/VoicePanel').then((module) => ({
+    default: module.VoicePanel,
+  })),
+)
 
 function todayIso(): string {
   const parts = new Intl.DateTimeFormat('en', {
@@ -120,10 +125,18 @@ function App() {
           description="The dashboard and reservations are still working. Try loading the voice panel again."
           resetLabel="Retry voice panel"
         >
-          <VoicePanel
-            onConnectionChange={setVoiceActive}
-            onSessionEnd={() => void refresh()}
-          />
+          <Suspense
+            fallback={
+              <div className="card voice-card" data-testid="voice-loading">
+                <p className="voice-note">Loading voice panel…</p>
+              </div>
+            }
+          >
+            <VoicePanel
+              onConnectionChange={setVoiceActive}
+              onSessionEnd={() => void refresh()}
+            />
+          </Suspense>
         </ErrorBoundary>
 
         <aside className="side-column">
