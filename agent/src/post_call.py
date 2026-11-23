@@ -17,6 +17,7 @@ from typing import Any
 
 from backend_client import list_reservations, post_crm_ticket, post_webhook
 from config import AgentConfig
+from crm_adapter import deliver_to_crm
 from latency import LatencyRecorder
 
 logger = logging.getLogger("agent.post_call")
@@ -190,6 +191,17 @@ def write_artifact(payload: dict[str, Any], directory: Path) -> Path | None:
         return None
 
 
+async def _mirror_external_crm(payload: dict[str, Any], config: AgentConfig) -> None:
+    result = await deliver_to_crm(payload, config)
+    if result.configured:
+        logger.info(
+            "CRM webhook delivery ok=%s status=%s message=%s",
+            result.ok,
+            result.status,
+            result.message,
+        )
+
+
 async def deliver(payload: dict[str, Any], config: AgentConfig) -> DeliveryResult:
     if config.n8n_webhook_url:
         result = await post_webhook(
@@ -199,6 +211,7 @@ async def deliver(payload: dict[str, Any], config: AgentConfig) -> DeliveryResul
             idempotency_key=payload["idempotency_key"],
         )
         if result.ok:
+            await _mirror_external_crm(payload, config)
             return DeliveryResult("n8n", True, result.status, result.message)
         logger.warning(
             "n8n delivery failed status=%s code=%s; using backend fallback",
@@ -220,6 +233,7 @@ async def deliver(payload: dict[str, Any], config: AgentConfig) -> DeliveryResul
         secret=config.n8n_webhook_secret,
         timeout=config.backend_timeout_seconds,
     )
+    await _mirror_external_crm(payload, config)
     return DeliveryResult(
         "backend",
         result.ok,

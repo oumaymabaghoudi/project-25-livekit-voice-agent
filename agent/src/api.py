@@ -12,15 +12,13 @@ import logging
 import os
 import secrets
 import sqlite3
-import threading
-import time
 from contextlib import closing
 from datetime import timedelta
 from typing import Annotated, Any
 from uuid import uuid4
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -38,6 +36,8 @@ try:  # package import: uvicorn src.api:app
         slot_status,
     )
     from .config import ApiConfig
+    from .rate_limit_store import SqliteRateLimiter
+    from .session_auth import SessionManager
 except ImportError:  # script import: uvicorn api:app --app-dir src
     from booking_store import (  # type: ignore[no-redef]
         create_crm_ticket,
@@ -49,6 +49,8 @@ except ImportError:  # script import: uvicorn api:app --app-dir src
         slot_status,
     )
     from config import ApiConfig  # type: ignore[no-redef]
+    from rate_limit_store import SqliteRateLimiter  # type: ignore[no-redef]
+    from session_auth import SessionManager  # type: ignore[no-redef]
 
 load_dotenv(".env.local")
 load_dotenv()
@@ -81,54 +83,47 @@ class CrmTicketRequest(BaseModel):
     source: str = Field(default="agent", max_length=50)
 
 
-class SlidingWindowRateLimiter:
-    def __init__(self, limit: int, window_seconds: float) -> None:
-        self.limit = limit
-        self.window_seconds = window_seconds
-        self._hits: dict[str, list[float]] = {}
-        self._lock = threading.Lock()
-
-    def check(self, key: str) -> None:
-        now = time.monotonic()
-        with self._lock:
-            hits = [
-                hit
-                for hit in self._hits.get(key, [])
-                if now - hit < self.window_seconds
-            ]
-            if len(hits) >= self.limit:
-                self._hits[key] = hits
-                raise HTTPException(
-                    status_code=429,
-                    detail="Too many requests. Please wait a moment.",
-                )
-            hits.append(now)
-            self._hits[key] = hits
-
-
-_token_limiter = SlidingWindowRateLimiter(limit=60, window_seconds=60)
-_booking_limiter = SlidingWindowRateLimiter(limit=120, window_seconds=60)
-_crm_limiter = SlidingWindowRateLimiter(limit=120, window_seconds=60)
+class SessionLoginRequest(BaseModel):
+    passphrase: str = Field(min_length=1, max_length=300)
 
 
 def _client_key(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+def _limiter(request: Request, bucket: str) -> SqliteRateLimiter:
+    return getattr(request.app.state, f"{bucket}_limiter")
+
+
 def _limit_token(request: Request) -> None:
-    _token_limiter.check(_client_key(request))
+    _limiter(request, "token").check(_client_key(request))
 
 
 def _limit_booking(request: Request) -> None:
-    _booking_limiter.check(_client_key(request))
+    _limiter(request, "booking").check(_client_key(request))
 
 
 def _limit_crm(request: Request) -> None:
-    _crm_limiter.check(_client_key(request))
+    _limiter(request, "crm").check(_client_key(request))
 
 
 def get_config(request: Request) -> ApiConfig:
     return request.app.state.config
+
+
+def get_session_manager(request: Request) -> SessionManager:
+    return request.app.state.session_manager
+
+
+def require_session(
+    request: Request,
+    config: Annotated[ApiConfig, Depends(get_config)],
+    manager: Annotated[SessionManager, Depends(get_session_manager)],
+) -> None:
+    if not config.demo_passphrase:
+        return
+    if not manager.verify(request.cookies.get(manager.cookie_name)):
+        raise HTTPException(status_code=401, detail="Sign in to start a call.")
 
 
 def require_webhook_secret(
@@ -157,6 +152,26 @@ def create_app() -> FastAPI:
         ),
     )
     app.state.config = config
+    app.state.session_manager = SessionManager(
+        secret=config.session_secret,
+        ttl_seconds=config.session_ttl_seconds,
+        cookie_secure=config.session_cookie_secure,
+    )
+    for bucket, limit in (
+        ("token", config.token_rate_limit),
+        ("booking", config.booking_rate_limit),
+        ("crm", config.crm_rate_limit),
+    ):
+        setattr(
+            app.state,
+            f"{bucket}_limiter",
+            SqliteRateLimiter(
+                config.rate_limit_db_path,
+                bucket,
+                limit,
+                config.rate_limit_window_seconds,
+            ),
+        )
 
     app.add_middleware(
         CORSMiddleware,
@@ -305,10 +320,56 @@ def create_app() -> FastAPI:
             content={"created": created, "ticket": record},
         )
 
+    @app.get("/session")
+    def session_status(
+        request: Request,
+        config: Annotated[ApiConfig, Depends(get_config)],
+        manager: Annotated[SessionManager, Depends(get_session_manager)],
+    ) -> dict[str, bool]:
+        required = bool(config.demo_passphrase)
+        return {
+            "auth_required": required,
+            "authenticated": not required
+            or manager.verify(request.cookies.get(manager.cookie_name)),
+        }
+
+    @app.post("/session", dependencies=[Depends(_limit_token)])
+    def create_session(
+        body: SessionLoginRequest,
+        response: Response,
+        config: Annotated[ApiConfig, Depends(get_config)],
+        manager: Annotated[SessionManager, Depends(get_session_manager)],
+    ) -> dict[str, Any]:
+        if not config.demo_passphrase:
+            raise HTTPException(
+                status_code=503,
+                detail="Demo authentication is not configured.",
+            )
+        if not secrets.compare_digest(body.passphrase, config.demo_passphrase):
+            raise HTTPException(status_code=401, detail="Invalid passphrase.")
+        response.set_cookie(
+            manager.cookie_name,
+            manager.issue(),
+            max_age=config.session_ttl_seconds,
+            httponly=True,
+            samesite="strict",
+            secure=manager.cookie_secure,
+            path="/",
+        )
+        return {"ok": True, "expires_in": config.session_ttl_seconds}
+
+    @app.post("/logout")
+    def delete_session(
+        response: Response,
+        manager: Annotated[SessionManager, Depends(get_session_manager)],
+    ) -> dict[str, bool]:
+        response.delete_cookie(manager.cookie_name, path="/")
+        return {"ok": True}
+
     @app.post(
         "/token",
         status_code=201,
-        dependencies=[Depends(_limit_token)],
+        dependencies=[Depends(_limit_token), Depends(require_session)],
     )
     def create_livekit_token(
         config: Annotated[ApiConfig, Depends(get_config)],

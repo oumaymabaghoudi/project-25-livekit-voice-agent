@@ -33,6 +33,8 @@ KMS
 .github/personal-instructions.md
 
 reservations.sqlite3
+rate_limits.sqlite3
+rate_limits.sqlite3-*
 latency_turns.csv
 latency_summaries.jsonl
 post_call_artifacts/

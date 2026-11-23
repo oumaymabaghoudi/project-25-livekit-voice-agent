@@ -155,10 +155,28 @@ Responses:
 Lists recent CRM tickets. `limit` must be between `1` and `500`. Requires
 `x-webhook-secret` when configured.
 
+## `GET /session`
+
+Returns `{"auth_required": bool, "authenticated": bool}`. When
+`DEMO_PASSPHRASE` is unset, `authenticated` is always `true`.
+
+## `POST /session`
+
+Accepts `{"passphrase": "..."}` and sets an `HttpOnly`, `SameSite=Strict` signed
+cookie. Returns `{"ok": true, "expires_in": seconds}`.
+
+Errors: `401` for a wrong passphrase, `503` when `DEMO_PASSPHRASE` is unset,
+`429` when the token rate limit is exceeded.
+
+## `POST /logout`
+
+Clears the session cookie. Returns `{"ok": true}`.
+
 ## `POST /token`
 
 Creates a LiveKit room name, participant identity, and access token. The token
-includes a room-agent dispatch for the `agent` worker.
+includes a room-agent dispatch for the `agent` worker. Requires a valid session
+cookie when `DEMO_PASSPHRASE` is set.
 
 Response: `201`
 
@@ -175,6 +193,7 @@ Errors:
 
 - `500` when `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, or `LIVEKIT_URL` is
   missing.
+- `401` when a session cookie is required but missing or expired.
 - `429` when the token rate limit is exceeded.
 
 ## Validation codes
@@ -185,13 +204,15 @@ and `past`.
 
 ## Rate limits
 
-The API uses in-memory sliding windows:
+The API uses sliding windows stored in SQLite at `RATE_LIMIT_DB_PATH`:
 
 | Route group | Limit |
 | --- | --- |
-| `/token` | 60 requests per minute per client IP. |
+| `/token`, `/session` | 60 requests per minute per client IP. |
 | `/reservations` | 120 requests per minute per client IP. |
 | `/crm/tickets` | 120 requests per minute per client IP. |
 
-These limits are per process. A multi-worker deployment needs a shared store
-such as Redis.
+Counters are shared by all workers on the same host and survive restarts. Use
+Redis or an API gateway for multi-host deployments. Configure with
+`TOKEN_RATE_LIMIT`, `BOOKING_RATE_LIMIT`, `CRM_RATE_LIMIT`, and
+`RATE_LIMIT_WINDOW_SECONDS`.

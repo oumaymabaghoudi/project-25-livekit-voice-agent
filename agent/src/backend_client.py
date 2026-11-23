@@ -225,13 +225,14 @@ async def post_webhook(
     payload: dict[str, Any],
     *,
     secret: str | None = None,
+    secret_header: str = "X-Webhook-Secret",
     idempotency_key: str | None = None,
     timeout: float = 10.0,
     retries: int = 3,
 ) -> BackendResult:
     headers = {"Content-Type": "application/json"}
     if secret:
-        headers["X-Webhook-Secret"] = secret
+        headers[secret_header] = secret
     if idempotency_key:
         headers["X-Idempotency-Key"] = idempotency_key
 
